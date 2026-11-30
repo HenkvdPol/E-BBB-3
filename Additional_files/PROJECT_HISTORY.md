@@ -504,3 +504,44 @@ once at `n_fixed = 30` patients, using the same patients as the e-value methods 
 * the EXNEX posterior and decisions;
 * the calibration;
 * every comparator runs on the unbalanced layout.
+
+---
+
+## 2026-11-30 (review follow-up) - Isolated runs, compact storage and reporting corrections
+
+* New runs use `Result/<horizon>/<run_id>/`. An automatically generated ID is unique;
+  an explicit ID must not already exist. Existing outputs, including failed-run folders,
+  are never overwritten. Only a completed run becomes the default for plotting.
+* One compressed `results.Rdata` holds the trial/basket rows. `run.rds` stores evaluated
+  settings, thresholds, R, seed and code SHA/hashes once. Cell files are checkpoints and
+  are removed after successful consolidation by default (`keep_cell_files = FALSE`);
+  TRUE retains them. Summary CSVs and figures remain available per run.
+* CLI: `simulate.R horizon R seed use_cluster [run_id]`; `create_plots.R horizon [run_id]`
+  selects a named or the latest completed run using its saved settings. Literal `legacy`
+  selects the old combined layout; `create_plots.R horizon R seed` selects old cells.
+  Legacy result data remain untouched and require their matching historical settings.
+* Corrected reporting covers Bayesian no-borrowing decision times, open-design captions
+  and the oracle's role as a truth-informed benchmark rather than a power upper bound.
+  Comparator priors and thresholds are unchanged. EXNEX is empirically calibrated under
+  the global null; this does not resolve possible type I error inflation in mixed scenarios.
+* README and the CURRENT section of `CLAUDE_NEXT_STEP.md` describe the new workflow and
+  verification checklist. Earlier entries are retained as history. The historical setup
+  and presentation are not regenerated in this small change and need a later refresh.
+* This entry records the implementation scope; executed checks are reported with the
+  change, not inferred from the checklist. No new full simulation is claimed here.
+
+---
+
+## 2026-11-30 — Run storage (PR #14) verified and merged
+
+* **Verification.** Claude ran the six-point checklist in `CLAUDE_NEXT_STEP.md` on tiny disposable runs:
+  * separate run folders, with no overwriting;
+  * plotting uses the run's saved settings;
+  * a failed run leaves the latest completed run as the default;
+  * equal decisions and times for the binomial test and Bayesian no borrowing, and the joint time for EXNEX;
+  * open-ended captions;
+  * legacy selection without side effects.
+* **Tests.** 199 PASS with `--slow`.
+* **Fix.** `sim.slurm` now turns on `set -u` only after the modules are loaded.
+* **Not changed.** The production results, the deck and `setup.pdf` are not regenerated; the set-up's storage
+  section still needs a refresh.

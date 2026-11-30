@@ -48,8 +48,8 @@ L <- 3
 #                    response rate looks: (1 - Jensen-Shannon divergence)^epsilon, 0 below tau.
 #   'two-way EX/NEX' hierarchical model: logit p = mu + tumour effect + biomarker effect +
 #                    noise (EX), or a separate basket (NEX); fitted by MCMC on a grid.
-#   'oracle'         bets on the true response rate (p1 for a null basket): the best
-#                    possible bet, a benchmark only.
+#   'oracle'         bets on the true response rate (p1 for a null basket): a
+#                    truth-informed benchmark, not a finite-sample power upper bound.
 #   The first five and the oracle are the priors of eBBB (LR_evalue_multiple); the two-way
 #   EX/NEX replaces its Stan fit.
 #
@@ -81,9 +81,10 @@ Models <- c(
 # Settings of the comparators.
 # Patients per basket at the single analysis.
 n_fixed <- 30
-# Threshold gamma of the Bayesian comparators: 'calibrate' = calibrated under the global
-# null (every p = p0) so that the type I error per basket is at most alpha there (per
-# recruitment design); or a number used as it is, e.g. 0.95.
+# Threshold gamma: 'calibrate' = exact binomial-equivalent calibration for no borrowing;
+# EXNEX targets alpha empirically under the global null (per recruitment design), with
+# no mixed-scenario guarantee. A number, e.g. 0.95, is used as given. Keep 'calibrate'
+# to preserve full precision: typing the rounded Beta threshold 0.9694 changes its test.
 bayes_threshold <- 'calibrate'
 # Simulated global-null trials for the calibration of 'Bayesian: EXNEX' ('Bayesian: no
 # borrowing' is calibrated exactly).
@@ -154,11 +155,11 @@ R <- 1000
 # Use parallel computing or not.
 use_cluster <- TRUE
 
-# Saving the results. All cells are combined into one data frame, Results, saved in
-# Result/<horizon>/results.Rdata (one row per trial and basket). Every cell is also saved
-# separately in Result/<horizon>/cells/ while the simulation runs; keep_cell_files = FALSE
-# deletes these separate files once they are combined.
-keep_cell_files <- TRUE
+# Saving: one compressed Results data frame in Result/<horizon>/<run_id>/results.Rdata,
+# and one small run.rds with all settings, thresholds and provenance. Cell files are
+# checkpoints during the run; FALSE removes these duplicates after successful completion.
+# TRUE also retains them in the run's cells/ folder.
+keep_cell_files <- FALSE
 
 # Starting seed for reproducibility.
 startSeed0 <- 20261126

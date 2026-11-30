@@ -2,11 +2,12 @@ E-BBB-3: anytime-valid e-values with Bayesian borrowing for basket trials
 =========================================================================
 
 The method is described in Additional_files/framework.pdf (the lead document) and
-summarised in setup.pdf. Every basket is tested with an e-value: at each analysis a
+summarised in setup.pdf. For the seven e-value methods, at each analysis a
 Bayesian borrowing model is fitted to all baskets, its posterior is restricted to
 (p0, 1] and frozen as the prior of the next block of patients. The type I error is at
 most alpha per basket, whether or not the borrowing model is right, at any time, and
-also without a maximum sample size.
+also without a maximum sample size. This assumes the conditional Bernoulli null
+described in the framework. Three fixed-sample comparators use separate decision rules.
 
 
 Files
@@ -15,14 +16,15 @@ setting.R               All settings: p0, p1, alpha, beta, n_max, the 4 x 3 grid
                         baskets, recruitment designs, scenarios, borrowing models (priors
                         of eBBB and the two-way EX/NEX) and their parameters, R, seeds.
 simulate.R              Runs the simulation. Every simulation cell (recruitment design x
-                        scenario x borrowing model) is one call of genSim(), saved as
-                        Result/<horizon>/cells/sim-<R>-<seed>-<id>.Rdata. When all cells
-                        are there, it combines them into one data frame, Results (one row
-                        per trial and basket), saved as Result/<horizon>/results.Rdata,
-                        and writes baskets.csv, platform.csv, timing.csv, thresholds.csv
-                        (of the Bayesian comparators) and session.txt.
-                        keep_cell_files in setting.R: keep the separate cell files or not.
-create_plots.R          Figures and tables, from Result/<horizon>/results.Rdata. Per
+                        scenario x method) is one call of genSim(). Each run has its own
+                        Result/<horizon>/<run_id>/ folder. It contains one compressed
+                        results.Rdata (Results: one row per trial and basket), run.rds
+                        (evaluated settings, thresholds, R, seed and code SHA/hashes),
+                        summary CSVs and session.txt. Cell files are temporary checkpoints:
+                        keep_cell_files = FALSE removes them after successful consolidation;
+                        TRUE retains them. Run metadata is stored once, not in every row.
+create_plots.R          Figures and tables from a selected completed run, using its saved
+                        settings even if setting.R has since changed. Per
                         recruitment design: Figures/fig_baskets_<recruitment> (rejection
                         rate per basket, mean +/- 2 SE, all scenarios),
                         Figures/fig_tradeoff_<recruitment> (mean power against expected
@@ -36,7 +38,7 @@ additional_functions.R  All functions used by simulate.R and create_plots.R:
                                   EX/NEX; the earlier one-way EXNEX as an option;
                           Part 3  the simulation of a trial in calendar time;
                           Part 4  combining the cells and summaries.
-setup.pdf               Three-page set-up of the study.
+setup.pdf               Three-page set-up; its storage instructions need a later refresh.
 Additional_files/       Everything else:
   framework.tex/.pdf      the method and its proofs (lead document);
   setup.tex               source of setup.pdf;
@@ -60,8 +62,23 @@ How to run (from this folder)
 -----------------------------
 Rscript simulate.R                            test setting: 2 trials per cell (fixed design)
 Rscript simulate.R open 2 20261126 TRUE       test setting of the open-ended design
-Rscript simulate.R fixed 1000 20261126 TRUE   the study (arguments: horizon, R, seed, use_cluster)
-Rscript create_plots.R fixed                  the figures of a run (horizon 'fixed' or 'open')
+Rscript simulate.R fixed 1000 20261126 TRUE   study with an automatically generated run ID
+Rscript simulate.R open 2000 2026 TRUE study-open-20261130   study with an explicit run ID
+Rscript create_plots.R open                   latest completed open-ended run
+Rscript create_plots.R open study-open-20261130            one named completed run
+
+Simulation arguments: horizon R seed use_cluster [run_id]. An omitted run_id is unique;
+an explicit ID must be new. Existing run folders are never overwritten, including failed
+or partial runs. Only a successfully completed run becomes the latest run for its horizon.
+Figures and tables are written inside the selected run's Figures/ and Tables/ folders.
+If no latest-run pointer exists, plotting falls back to the old layout with a warning
+that saved settings are unavailable.
+
+Older outputs remain in place and are selected explicitly:
+Rscript create_plots.R open legacy           old Result/open/results.Rdata layout
+Rscript create_plots.R open 2000 2026         old cell files for this exact R and seed
+Legacy result data are read without replacing or consolidating the original files.
+They have no saved run settings; use the matching historical setting.R when plotting them.
 
 horizon 'fixed': a basket stops when it is rejected (E >= 1/alpha) or at n_max = 30
                  patients, as in eBBB.
@@ -77,16 +94,23 @@ Methods (Models in setting.R; delete a line to leave a method out):
   A. seven e-value methods: sequential, reject when E >= 1/alpha; they only differ in the
      prior the e-value bets with (no borrowing, power priors, EX/NEX, similarity, two-way
      EX/NEX, oracle). Type I error per basket <= alpha in every scenario.
+     The oracle is a truth-informed benchmark, not an upper bound on finite-sample power.
   B. three comparators, NOT e-values: one analysis per basket at n_fixed = 30 patients:
      'frequentist: binomial test' (exact one-sided binomial test at alpha),
      'Bayesian: no borrowing' and 'Bayesian: EXNEX' (Zhou and Ji 2021, RoBoT): reject when
      P(p > p0 | data) > gamma, gamma calibrated in the global null (thresholds.csv) or set
      by hand (bayes_threshold).
+The calibrated no-borrowing Bayesian and exact binomial tests make the same decisions
+and decide at each basket's own 30th patient. EXNEX uses all baskets together at the last
+basket's 30th patient. Its threshold is empirically calibrated under the global null;
+this does not guarantee error control in mixed scenarios. Run storage changes neither
+the comparator priors nor their thresholds and do not address that mixed-scenario risk.
 In the figures and tables every name starts with its type ("E-value |", "Frequentist |",
 "Bayesian |"). See Additional_files/docs/borrowing-methods.md.
-The full study has not been run yet: approve the compute first. Timing pilot: about 4.4 (fixed)
-and 5.8 (open) CPU hours at R = 1000, i.e. under 1 h per horizon on 8 cores
-(Additional_files/docs/timing-pilot.md).
+The researcher completed the earlier open-ended run (R = 2000, seed 2026, seven e-value
+methods; about 20 CPU hours). The 220-cell study with all ten methods still needs completed
+runs for both horizons. The earlier timing pilot excludes the later comparator work;
+see Additional_files/docs/timing-pilot.md. The existing deck shows the earlier run only.
 
 Tests and validation:
 Rscript Additional_files/tests/run_tests.R          all tests (about 2 min)
@@ -99,15 +123,23 @@ Rscript Additional_files/validation/timing_pilot.R             run time of the s
 Packages: Matrix, foreach, doParallel, ggplot2; rjags (with JAGS) only for the JAGS reference.
 
 
-Results so far (exact calculations and tests; no full simulation)
-------------------------------------------------------------------
-- The type I error is at most alpha for every borrowing model (exact enumeration).
+Results and validation so far
+-----------------------------
+- Per-basket type I error control follows from the framework's conditional-null proof;
+  exact enumeration checks selected configurations.
 - The priors of eBBB give the same block factors as eBBB's closed forms within 3e-4
   (relative); the EX/NEX weights and the oracle are exact
   (Additional_files/docs/ebbb-alignment.md).
-- The open-ended design with e-value futility stops every basket (by 125 patients in the
-  exact analysis), with E[N] 20-26 under p0 and power 0.90-0.95 at p1, against power
-  0.49-0.62 for the fixed design with n_max = 30 (Additional_files/docs/open-ended-design.md).
+- The exact open-ended reference analyses report E[N] 20-26 under p0 and power 0.90-0.95
+  at p1, against power 0.49-0.62 for the fixed design with n_max = 30
+  (Additional_files/docs/open-ended-design.md). These are reference configurations, not
+  a statement that every simulated basket must stop by a particular sample size.
+- In an open-ended run, report the fraction still open at n_cap. Sample sizes are capped;
+  the futility guarantee P(futility | p >= p1) <= beta alone does not imply power of at
+  least 1 - beta by n_cap when some baskets remain open.
 - The two-way EXNEX posterior agrees with deterministic quadrature and JAGS within Monte
   Carlo error (Additional_files/docs/two-way-validation.md).
 - Open points: Additional_files/docs/known-limitations.md.
+- The earlier open-ended results and their limitations are recorded in
+  Additional_files/PROJECT_HISTORY.md. setup.pdf and the presentation need a later refresh
+  for the isolated-run layout and the corrected interpretation of the comparators.

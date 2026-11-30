@@ -1,4 +1,86 @@
-# Claude next step: validate the corrected framework study
+# CURRENT: verify isolated runs and corrected reporting (2026-11-30)
+
+Work from the current checkout of `HenkvdPol/E-BBB-3`. The sections below this CURRENT
+section are historical records, including old branch names, paths, scope and approval
+notes. Use the researcher's current instructions and the current code for new work.
+
+## Current change
+
+The study has seven e-value methods, two Bayesian comparators and one frequentist
+comparator (220 cells per horizon). The researcher already ran the earlier seven-method
+open-ended study at R = 2000, seed 2026; that run predates the comparators.
+
+Each new simulation now uses `Result/<horizon>/<run_id>/`: one compressed `results.Rdata`
+plus `run.rds`, which stores the evaluated settings, calibrated thresholds, R, seed and
+code SHA/hashes once. Per-cell files are checkpoints; `keep_cell_files = FALSE` removes
+them only after successful consolidation. Set it to TRUE to retain them. Existing run
+IDs are refused rather than overwritten. A failed or partial run cannot become latest.
+
+Commands:
+
+```
+Rscript simulate.R <horizon> <R> <seed> <use_cluster> [run_id]
+Rscript create_plots.R <horizon> [run_id]
+Rscript create_plots.R <horizon> legacy
+Rscript create_plots.R <horizon> <R> <seed>
+```
+
+An omitted simulation ID is generated uniquely. Plotting without an ID selects the
+latest completed run and restores its saved settings. `legacy` explicitly selects the
+old combined-results layout; the numeric R/seed form explicitly selects old cells.
+The old result files remain intact. Legacy files lack a settings snapshot and need
+their matching historical settings for interpretation.
+
+Reporting corrections: the exact binomial and Bayesian no-borrowing comparators decide
+at each basket's own `n_fixed`; EXNEX waits for all baskets. Open-design captions must
+describe efficacy, e-value futility and `n_cap`. The oracle is a truth-informed reference,
+not a finite-sample power upper bound. Comparator priors and thresholds are unchanged:
+EXNEX calibration remains empirical under the global null, and mixed-scenario error
+inflation is still an open statistical issue. The storage change does not solve it.
+
+## Focused verification checklist
+
+1. Run two tiny simulations with identical R and seed. Verify separate folders, unchanged
+   first-run data and rejection of a reused explicit ID, including a partial-run ID.
+2. Plot a completed run after changing current settings (p0, Models and thresholds in a
+   disposable copy). Verify the plots still use the selected run's saved values and methods.
+3. Interrupt or deliberately fail a tiny run. Verify the previous completed run remains
+   the default, checkpoints remain available, and an incomplete run cannot be plotted as
+   completed. Successful consolidation should remove checkpoints by default.
+4. Check equal per-basket decision times and rejection decisions for the exact binomial
+   and calibrated Bayesian no-borrowing comparators on the unbalanced design. EXNEX's
+   common analysis time should remain the final basket-completion time.
+5. Inspect both horizons' rendered captions and tables, including open-at-cap reporting.
+   Exercise `create_plots.R` in CI with tiny completed results so ggplot2 failures are caught.
+6. Verify explicit legacy selection reads the requested old results without overwriting
+   them or changing latest-run selection. Distinguish checks actually run from proposed checks.
+
+Keep this change small. Do not alter comparator calibration or hyperpriors, launch a new
+production simulation, or regenerate the historical setup/deck as part of storage validation.
+## Verification done (Claude, 2026-11-30)
+
+All checks ran on disposable copies with tiny settings: 2–3 trials per cell, 2 scenarios, 5 methods, and 400
+calibration trials. No production simulation was run.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Two runs with the same R and seed | Separate folders; the first run's `results.Rdata` unchanged (md5); identical rejections. Reusing an explicit ID, including a partial run's ID, stops with "Run already exists". |
+| 2 | Plotting after changing `p0`, `Models`, `bayes_threshold` and `n_fixed` in `setting.R` | The table keeps the run's 5 methods. The captions show the saved γ (0.9694 exact, 0.8894 empirical) and n = 30. |
+| 3 | A deliberately failed run (unknown method) | Exit 1. `run.rds` has `complete = FALSE` and the checkpoints remain. `latest.txt` still names the previous run. Plotting the failed run stops with "Run is incomplete". After a successful run, `cells/` is empty (`keep_cell_files = FALSE`). |
+| 4 | Comparators on the unbalanced design | Binomial test and Bayesian no borrowing: identical decisions and per-basket decision times (4 distinct times). EXNEX: one time, 120 = the last basket's 30th patient. |
+| 5 | Open-ended tiny run | The caption names efficacy E ≥ 20, futility E^f ≥ 5 (p1 = 0.3) and `n_cap = 150`. `platform.csv` has `open_any`. The table renders. |
+| 6 | Legacy selection, using the researcher's open run (154 cells, R = 2000, seed 2026) | `create_plots.R open 2000 2026` reads the exact cells, warns about missing saved settings and writes no `results.Rdata`. `create_plots.R open legacy` leaves the old `results.Rdata` unchanged (md5) and does not move `latest.txt`. |
+
+**Tests.** The full suite gives 199 PASS, 0 FAIL, 0 SKIP with `--slow` (JAGS available locally); 46 R files parse.
+
+**One fix.** In `sim.slurm`, `set -u` now comes after `module load`, because Lmod module scripts can read unset
+variables. `bash -n` passes. The SLURM script itself was not run here.
+
+`Additional_files/setup.tex`, `setup.pdf` and the existing presentation need a later refresh.
+
+---
+
+# Historical next-step notes: validate the corrected framework study
 
 Work in `HenkvdPol/E-BBB-3`, continuing PR #6 on
 `feature/lean-framework-twoway-exnex`. Read the current branch before making changes.
