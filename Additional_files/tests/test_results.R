@@ -47,10 +47,22 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
       file = file.path(tmp, "setting.R"), append = TRUE)
   owd <- setwd(tmp); status <- system2(file.path(R.home("bin"), "Rscript"), c("create_plots.R", "test"), stdout = FALSE, stderr = FALSE); setwd(owd)
   figs <- list.files(file.path(tmp, "Result", "test", "Figures"))
-  want <- c("typeI_balanced_01-null", "typeI_balanced_02-mixed", "power_balanced_02-mixed", "tradeoff_balanced")
-  check("create_plots.R: type I, power and trade-off figures (.png and .pdf); no power figure without active baskets",
-        status == 0 && all(paste0(rep(want, each = 2), c(".png", ".pdf")) %in% figs) &&
-        !any(grepl("power_balanced_01", figs)), paste(length(figs), "files"))
+  tabs <- list.files(file.path(tmp, "Result", "test", "Tables"))
+  check("create_plots.R: basket and trade-off figures (.png and .pdf) and the tables (.csv and .tex)",
+        status == 0 && all(c("fig_baskets_balanced.png", "fig_baskets_balanced.pdf", "fig_tradeoff_balanced.png",
+                             "fig_tradeoff_balanced.pdf") %in% figs) &&
+          all(c("table_balanced.csv", "table_balanced.tex") %in% tabs), paste(length(figs), "figures,", length(tabs), "tables"))
+  if (file.exists(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))) {
+    tb <- read.csv(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))
+    x <- tr[tr$scenario == "mixed" & tr$engine == "power, equal", ]
+    row <- tb[tb$scenario == "mixed" & tb$model == "Power prior: tumour type + biomarker", ]
+    pw <- x$true_rej / x$n_active
+    check("table: mean power and its interval (mean +/- 2 SE over the trials)",
+          isTRUE(all.equal(row$power_pct, 100 * mean(pw))) &&
+            isTRUE(all.equal(row$power_hi - row$power_pct, 100 * 2 * sd(pw) / sqrt(length(pw)))) &&
+            isTRUE(all.equal(row$N, mean(x$N))))
+    check("table: no power for a scenario without active baskets", all(is.na(tb$power_pct[tb$scenario == "null"])))
+  }
   check("create_plots.R: combined results saved (results.Rdata)", file.exists(file.path(tmp, "Result", "test", "results.Rdata")))
 } else {
   skip("create_plots.R end to end", "ggplot2 not installed")
