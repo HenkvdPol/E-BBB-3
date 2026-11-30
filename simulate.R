@@ -4,11 +4,15 @@
 
 # Run from this folder:
 #   Rscript simulate.R                         test setting: 2 trials per cell
-#   Rscript simulate.R fixed 1000 20261126 TRUE  (horizon, R, start seed, use_cluster)
+#   Rscript simulate.R fixed 1000 20261126 TRUE [run_id]
+# Arguments: horizon, R, start seed, use_cluster, optional new run name.
 # On the cluster: Additional_files/slurm/sim.slurm (one line of parameters.txt per task).
 # Figures afterwards: Rscript create_plots.R fixed   (or open)
 
-source('setting.R')
+settings_env <- new.env(parent = globalenv())
+sys.source('setting.R', envir = settings_env)
+Settings <- as.list(settings_env)
+invisible(list2env(Settings, envir = globalenv()))
 
 if(length(commandArgs(trailingOnly = TRUE)) == 0){
   # Test setting when in R and don't want to run the full simulation.
@@ -17,12 +21,18 @@ if(length(commandArgs(trailingOnly = TRUE)) == 0){
   args <- commandArgs(trailingOnly = TRUE)
 }
 
-cat(args)
+if(!length(args) %in% c(4, 5)) stop('Use: simulate.R <fixed|open> <R> <seed> <TRUE|FALSE> [run_id]')
 
 horizon <- args[1]                 # 'fixed': at most n_max per basket; 'open': no maximum
 R <- as.integer(args[2])           # Monte Carlo repeats (trials per simulation cell)
 startSeed <- as.integer(args[3])   # seed for reproducibility
 use_cluster <- as.logical(args[4]) # parallel computing or not
+if(!horizon %in% c('fixed', 'open') || is.na(R) || R < 1 || is.na(startSeed) || startSeed < 0 || is.na(use_cluster)){
+  stop('Invalid horizon, R, seed or use_cluster.')
+}
+Settings$R <- R
+Settings$use_cluster <- use_cluster
+Settings$startSeed0 <- startSeed
 
 cat('\n', horizon, R, startSeed, use_cluster)
 
@@ -45,7 +55,16 @@ library(doParallel)
 # Additional functions in use.
 source('additional_functions.R')
 
-dir.create(file.path('Result', horizon, 'cells'), showWarnings = FALSE, recursive = TRUE)
+folder <- new_run_folder(horizon, R, startSeed, if(length(args) == 5) args[5] else NULL)
+sha <- suppressWarnings(tryCatch(system2('git', c('rev-parse', 'HEAD'), stdout = TRUE, stderr = FALSE),
+                                error = function(e) character()))
+if(length(sha) != 1 || !is.null(attr(sha, 'status'))) sha <- NA_character_
+Run <- list(id = basename(folder), horizon = horizon, R = R, seed = startSeed,
+            started_utc = format(Sys.time(), tz = 'UTC', usetz = TRUE), complete = FALSE,
+            settings = Settings, thresholds = NULL, git_sha = sha,
+            source_md5 = tools::md5sum(c('setting.R', 'simulate.R', 'additional_functions.R', 'create_plots.R')))
+write_run_info(Run, folder)
+cat('\n Run:', folder, '\n')
 
 
 ################################################################################
@@ -61,23 +80,29 @@ for(r in names(Recruitment)){
   for(m in Models[comparator_type(Models) == 'Bayesian']){
     seed_cal <- startSeed + 3 * 10^6 + 100 * match(m, Models) + match(r, names(Recruitment))
     Comparators[[r]][[m]] <- make_comparator(m, layout_r, seed_cal)
+    calibrated <- Comparators[[r]][[m]]$calibrated
+    empirical <- calibrated && m == 'Bayesian: EXNEX'
     Thresholds <- rbind(Thresholds, data.frame(recruitment = r, model = m, baskets = nrow(layout_r),
                                                threshold = Comparators[[r]][[m]]$threshold,
-                                               calibrated = Comparators[[r]][[m]]$calibrated,
-                                               n_calibration = if(Comparators[[r]][[m]]$calibrated) n_calibration else NA))
+                                               calibrated = calibrated,
+                                               calibration = if(!calibrated) 'fixed' else if(empirical) 'global_null_mc' else 'exact',
+                                               n_calibration = if(empirical) n_calibration else NA,
+                                               seed = if(empirical) seed_cal else NA))
   }
 }
 if(!is.null(Thresholds)){
-  write.csv(Thresholds, file.path('Result', horizon, 'thresholds.csv'), row.names = FALSE)
+  write.csv(Thresholds, file.path(folder, 'thresholds.csv'), row.names = FALSE)
   print(Thresholds)
 }
+Run$thresholds <- Thresholds
+write_run_info(Run, folder)
 
 
 ################################################################################
 # Simulation function
 ################################################################################
 
-genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
+genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id, folder){
   # R = number of Monte Carlo repeats (trials, simulated together)
   # recruitment = name of the recruitment design (Recruitment in setting.R)
   # scenario = name of the scenario (Scenario in setting.R)
@@ -85,6 +110,7 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
   # horizon = 'fixed' or 'open'
   # startSeed = seed for reproducibility
   # id = the simulation number
+  # folder = isolated output folder for this run
   cat('\n id =', id, ':', recruitment, '|', scenario, '|', model)
   start <- proc.time()
 
@@ -121,7 +147,7 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
   Result$seconds <- (proc.time() - start)[['elapsed']]
 
   # We save the results for every simulation cell (combined into one data frame at the end).
-  save(Result, file = paste0('Result/', horizon, '/cells/sim-', R, '-', startSeed, '-', id, '.Rdata'))
+  save(Result, file = file.path(folder, 'cells', paste0('sim-', R, '-', startSeed, '-', id, '.Rdata')))
 
   # Return the id.
   return(id)
@@ -150,7 +176,8 @@ if(use_cluster){
                                                                           sim$Model[i],
                                                                           horizon,
                                                                           startSeed,
-                                                                          i)}
+                                                                          i,
+                                                                          folder)}
 
   # Stop clusters.
   stopImplicitCluster()
@@ -167,7 +194,8 @@ if(!use_cluster){
            sim$Model[i],
            horizon,
            startSeed,
-           i)
+           i,
+           folder)
   }
   print(proc.time() - start)
 }
@@ -177,31 +205,36 @@ if(!use_cluster){
 # Combine all cells into one data frame, and summaries
 ################################################################################
 
-files <- paste0('Result/', horizon, '/cells/sim-', R, '-', startSeed, '-', sim$id, '.Rdata')
+files <- file.path(folder, 'cells', paste0('sim-', R, '-', startSeed, '-', sim$id, '.Rdata'))
 
 if(all(file.exists(files))){
   # One data frame with all cells: one row per trial and basket.
   Results <- combine_results(files, names(Scenario), Models)
-  save(Results, file = file.path('Result', horizon, 'results.Rdata'))
-  if(!keep_cell_files){
-    file.remove(files)
-  }
+  save(Results, file = file.path(folder, 'results.Rdata'), compress = 'gzip')
 
   # Per basket and per platform. Per-basket type I error and FWER are separate columns.
   baskets <- summarise_baskets(Results)
   platform <- summarise_platform(Results)
-  write.csv(baskets, file.path('Result', horizon, 'baskets.csv'), row.names = FALSE)
-  write.csv(platform, file.path('Result', horizon, 'platform.csv'), row.names = FALSE)
+  write.csv(baskets, file.path(folder, 'baskets.csv'), row.names = FALSE)
+  write.csv(platform, file.path(folder, 'platform.csv'), row.names = FALSE)
 
   # Run time per cell
   timing <- unique(Results[, c('Simulation', 'recruitment', 'scenario', 'engine', 'seconds')])
-  write.csv(timing, file.path('Result', horizon, 'timing.csv'), row.names = FALSE)
+  write.csv(timing, file.path(folder, 'timing.csv'), row.names = FALSE)
 
   # What was run, for reproducibility
-  sha <- tryCatch(system2('git', c('rev-parse', 'HEAD'), stdout = TRUE), error = function(e){NA})
   writeLines(c(paste('git', sha), paste('arguments:', paste(args, collapse = ' ')),
                capture.output(sessionInfo())),
-             file.path('Result', horizon, 'session.txt'))
-  cat('\n Results and summaries in', file.path('Result', horizon),
-      '\n Figures: Rscript create_plots.R', horizon, '\n')
+             file.path(folder, 'session.txt'))
+  Run$complete <- TRUE
+  Run$completed_utc <- format(Sys.time(), tz = 'UTC', usetz = TRUE)
+  write_run_info(Run, folder)
+  latest <- tempfile('latest-', tmpdir = dirname(folder))
+  writeLines(Run$id, latest)
+  if(!file.rename(latest, file.path(dirname(folder), 'latest.txt'))) stop('Cannot update latest completed run.')
+  if(!keep_cell_files) file.remove(files)
+  cat('\n Results and summaries in', folder,
+      '\n Figures: Rscript create_plots.R', horizon, Run$id, '\n')
+}else{
+  stop('Incomplete run; checkpoints retained in ', folder)
 }

@@ -6,9 +6,9 @@
 #   Part 3. Simulation of the trial in calendar time.
 #   Part 4. Summaries and figures.
 #
-# The type I error guarantee only needs Part 1: every prior must lie on (p0, 1], sum to 1, be
-# chosen from the data before the block and stay fixed during the block. Part 2 only decides
-# which prior that is, so it changes the power, never the validity.
+# Under the conditional null response bound p <= p0, Part 1 gives the type I error guarantee:
+# every prior must lie on (p0, 1], sum to 1, be chosen before the block and stay fixed during
+# it. Part 2 only decides which prior that is, so it changes power, never validity.
 
 # Necessary libraries (ggplot2 is loaded in the figure functions only)
 library(Matrix)
@@ -328,7 +328,9 @@ engine_none <- function(grid, pbar){
 # One-way EXNEX: grid of the hyperparameters (mu, tau) and their prior
 ################################################################################
 oneway_hyper <- function(p0, mu_sd = 10, tau_scale = 1){
-  # The benchmark of Additional_files/legacy: mu ~ N(logit p0, 10^2) on [-8, 4], tau ~ HN(1)
+  # Deterministic quadrature of normal / half-normal prior densities on a finite grid:
+  # mu in [-8, 4] (step 0.15), tau in [0.05, 3.95] (step 0.10). These supports truncate
+  # the continuous priors; the resulting grid model is an approximation, not an exact fit.
   h <- expand.grid(mu = seq(-8, 4, by = 0.15), tau = seq(0.05, 3.95, by = 0.10))
   h$logprior <- dnorm(h$mu, qlogis(p0), mu_sd, log = TRUE) +
     dnorm(h$tau, 0, tau_scale, log = TRUE)
@@ -492,7 +494,8 @@ engine_ebbb <- function(grid, layout, method, a0 = 1, b0 = 1, w_row = 0, w_col =
   #                          s = (1 - JSD)^epsilon (0 when s < tau), where JSD compares the
   #                          own-data posteriors Beta(a0 + y, b0 + n - y);
   #          'oracle':       point mass at q$eff (one value per basket: the true rate of an
-  #                          active basket, p1 otherwise); an upper bound, not a design.
+  #                          active basket, p1 otherwise); a truth-informed benchmark,
+  #                          not an upper bound on finite-horizon power or a usable design.
   #                          For the futility e-value (open design) the oracle bets on
   #                          q_f (the true rate if below p1, p0 otherwise). The points are
   #                          added to the grid (add_points), so the oracle is exact, and
@@ -1318,11 +1321,11 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
 #   'Bayesian: EXNEX'             posterior P(p > p0 | data) under the EXNEX model of
 #                                 Neuenschwander et al. (2016), fitted to all baskets at
 #                                 once, as compared in Zhou and Ji (2021, RoBoT).
-# A Bayesian test rejects when that probability exceeds a threshold gamma. By default
-# gamma is calibrated under the global null (every p = p0) so that the type I error per
-# basket is at most alpha there; that guarantee does not carry over to other scenarios.
-# With a Beta prior and no borrowing, the calibrated test makes the same decisions as
-# the exact binomial test (both reject from the same number of responses).
+# A Bayesian test rejects when that probability exceeds a threshold gamma. With a Beta
+# prior and no borrowing, exact calibration gives the binomial test's rejection rule and
+# per-basket type I error control in every configuration of the other baskets. EXNEX uses
+# simulation to target alpha under the global null (every p = p0); this empirical
+# calibration is not an exact population guarantee and does not control mixed scenarios.
 ################################################################################
 ################################################################################
 
@@ -1394,7 +1397,8 @@ calibrate_threshold <- function(p_above, K, n, p0, alpha, n_cal = 10000, seed = 
   # K = number of baskets; n = patients per basket; n_cal = simulated trials
   # Returns gamma: rejecting when P(p > p0 | data) > gamma rejects at most a share alpha
   # of the null baskets in n_cal trials under the global null (baskets pooled: they are
-  # exchangeable there).
+  # exchangeable there). This is a calibration-sample property; assess population error
+  # in independent trials, allowing for Monte Carlo uncertainty and within-trial dependence.
   set.seed(seed)
   v <- NULL
   for(start in seq(1, n_cal, by = chunk)){
@@ -1409,6 +1413,7 @@ calibrate_threshold <- function(p_above, K, n, p0, alpha, n_cal = 10000, seed = 
 calibrate_beta <- function(n, p0, alpha, a0 = 1, b0 = 1){
   # Exact calibration for 'Bayesian: no borrowing': P(p > p0 | y) increases with y, so
   # the threshold is P(p > p0 | c - 1 responses), with c the binomial critical value.
+  # Keep full precision and the strict > rule: rounding gamma can include c - 1 responses.
   cc <- binomial_critical(n, p0, alpha)
   return(pbeta(p0, a0 + cc - 1, b0 + n - cc + 1, lower.tail = FALSE))
 }
@@ -1434,8 +1439,8 @@ simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, 
   Y <- matrix(as.integer(rowSums(X, dims = 2)), S, K)
   N <- matrix(as.integer(n_fix), S, K)
 
-  # Time of the analysis: the frequentist test of a basket at its n_fix-th patient; the
-  # Bayesian tests (all baskets together) when the last basket has n_fix patients.
+  # No-borrowing tests decide at each basket's n_fix-th patient. EXNEX uses all baskets
+  # together and decides when the last basket has n_fix patients.
   t_basket <- design$entry + n_fix / design$rate
 
   type <- comparator_type(model)
@@ -1448,7 +1453,11 @@ simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, 
   }else{
     s <- post(Y, N)
     reject <- s$p_above > threshold
-    time <- matrix(max(t_basket), S, K)
+    time <- if(model == "Bayesian: no borrowing"){
+      matrix(t_basket, S, K, byrow = TRUE)
+    }else{
+      matrix(max(t_basket), S, K)
+    }
   }
   out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
                     row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
@@ -1590,6 +1599,73 @@ make_engine <- function(model, layout, p_true){
 # columns open / open_any report how often n_cap was reached.
 ################################################################################
 ################################################################################
+
+################################################################################
+# Separate output folder for a run; an explicit name can never overwrite a run
+################################################################################
+new_run_folder <- function(horizon, R, seed, run_id = NULL, root = "Result"){
+  # run_id = optional short name; otherwise UTC time, R and seed, with a collision suffix.
+  # root = output directory (also lets tests use a temporary folder).
+  valid <- function(x) length(x) == 1 && !is.na(x) && grepl("^[A-Za-z0-9][A-Za-z0-9_.-]*$", x)
+  if(!valid(horizon)) stop("Invalid horizon folder.")
+  automatic <- is.null(run_id)
+  if(automatic) run_id <- sprintf("%s-R%d-s%d", format(Sys.time(), "%Y%m%d-%H%M%S", tz = "UTC"), R, seed)
+  reserved <- c("legacy", "cells", "Figures", "Tables", "latest.txt", "results.Rdata", "run.rds",
+                "thresholds.csv", "baskets.csv", "platform.csv", "timing.csv", "session.txt")
+  if(!valid(run_id) || run_id %in% reserved) stop("Invalid run_id.")
+  parent <- file.path(root, horizon)
+  dir.create(parent, recursive = TRUE, showWarnings = FALSE)
+  suffix <- 0L
+  repeat{
+    name <- if(suffix == 0L) run_id else paste0(run_id, "-", suffix)
+    folder <- file.path(parent, name)
+    if(dir.create(folder, showWarnings = FALSE)) break
+    if(!file.exists(folder)) stop("Cannot create run folder: ", folder)
+    if(!automatic) stop("Run already exists; choose a new run_id: ", folder)
+    suffix <- suffix + 1L
+  }
+  if(!dir.create(file.path(folder, "cells"))) stop("Cannot create cell folder: ", folder)
+  return(folder)
+}
+
+################################################################################
+# Small run metadata, saved once per run rather than repeated in every result row
+################################################################################
+write_run_info <- function(Run, folder){
+  # Run = settings, thresholds, arguments and provenance; no patient data or fitted engines.
+  tmp <- tempfile("run-", tmpdir = folder)
+  on.exit(unlink(tmp))
+  saveRDS(Run, tmp, compress = "gzip")
+  if(!file.rename(tmp, file.path(folder, "run.rds"))) stop("Cannot save run metadata: ", folder)
+  invisible(folder)
+}
+
+################################################################################
+# Select a completed run, or explicitly use the older unversioned output layout
+################################################################################
+resolve_run_folder <- function(horizon, run_id = NULL, root = "Result"){
+  # Missing run_id = latest completed run; 'legacy' = Result/<horizon> before run folders.
+  valid <- function(x) length(x) == 1 && !is.na(x) && grepl("^[A-Za-z0-9][A-Za-z0-9_.-]*$", x)
+  if(!valid(horizon)) stop("Invalid horizon folder.")
+  parent <- file.path(root, horizon)
+  latest <- file.path(parent, "latest.txt")
+  if(is.null(run_id)) run_id <- if(file.exists(latest)) readLines(latest, warn = FALSE) else "legacy"
+  if(!valid(run_id)) stop("Invalid run_id or latest.txt; select a run explicitly.")
+  if(run_id == "legacy"){
+    cells <- c(list.files(file.path(parent, "cells"), pattern = "^sim-.*\\.Rdata$"),
+               list.files(parent, pattern = "^sim-.*\\.Rdata$"))
+    if(!file.exists(file.path(parent, "results.Rdata")) && !length(cells)) stop("No results in ", parent)
+    return(parent)
+  }
+  folder <- file.path(parent, run_id)
+  info <- file.path(folder, "run.rds")
+  if(!file.exists(info)) stop("No run metadata in ", folder)
+  Run <- readRDS(info)
+  if(!identical(Run$id, run_id) || !identical(Run$horizon, horizon)) stop("Run metadata does not match its folder.")
+  if(!isTRUE(Run$complete) || !file.exists(file.path(folder, "results.Rdata"))) stop("Run is incomplete: ", folder)
+  return(folder)
+}
+
 
 ################################################################################
 # All simulation cells in one data frame

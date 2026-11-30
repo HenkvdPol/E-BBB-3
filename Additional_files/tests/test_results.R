@@ -66,7 +66,33 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
             isTRUE(all.equal(row$N, mean(x$N))))
     check("table: no power for a scenario without active baskets", all(is.na(tb$power_pct[tb$scenario == "null"])))
   }
-  check("create_plots.R: combined results saved (results.Rdata)", file.exists(file.path(tmp, "Result", "test", "results.Rdata")))
+  check("create_plots.R: reading legacy cells does not create or replace a combined result",
+        !file.exists(file.path(tmp, "Result", "test", "results.Rdata")))
+
+  # A requested legacy R/seed must win over an unrelated combined file.
+  # Keep a deliberately different combined result and verify both selection and preservation.
+  Results <- d
+  Results$n <- 999L
+  combined <- file.path(tmp, "Result", "test", "results.Rdata")
+  save(Results, file = combined)
+  original_md5 <- unname(tools::md5sum(combined))
+  owd <- setwd(tmp)
+  status <- system2(file.path(R.home("bin"), "Rscript"), c("create_plots.R", "test", "6", "1"), stdout = FALSE, stderr = FALSE)
+  setwd(owd)
+  tb <- read.csv(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))
+  expected_N <- aggregate(N ~ scenario + engine, tr, mean)
+  row <- tb[tb$scenario == "mixed" & tb$model == "E-value | Power prior: tumour type + biomarker", ]
+  expected <- expected_N$N[expected_N$scenario == "mixed" & expected_N$engine == "power, equal"]
+  check("legacy plot R/seed selectors use matching cells even when a combined result exists",
+        status == 0 && isTRUE(all.equal(row$N, expected)))
+  check("explicit legacy cell selection preserves the existing combined result",
+        identical(unname(tools::md5sum(combined)), original_md5))
+
+  owd <- setwd(tmp)
+  status <- system2(file.path(R.home("bin"), "Rscript"), c("create_plots.R", "test", "6", "999"), stdout = FALSE, stderr = FALSE)
+  setwd(owd)
+  check("legacy plot R/seed selectors fail when matching cells are absent",
+        status != 0 && identical(unname(tools::md5sum(combined)), original_md5))
 } else {
   skip("create_plots.R end to end", "ggplot2 not installed")
 }

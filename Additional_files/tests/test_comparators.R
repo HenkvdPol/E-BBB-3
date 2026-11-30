@@ -12,6 +12,10 @@ g <- calibrate_beta(n, p0, alpha)
 pa <- bayes_summaries(matrix(0:30, 1), matrix(30, 1, 31), p0, "beta")$p_above
 check("Bayesian no borrowing (calibrated): rejects from the same number of responses as the binomial test",
       identical(as.vector(pa > g), 0:30 >= cc), sprintf("gamma = %.4f", g))
+check("Bayesian calibration retains full precision: six responses do not reject, seven do",
+      abs(g - 0.9694368793642931) < 1e-14 && !(pa[7] > g) && pa[8] > g)
+check("rounding gamma to four decimals changes the six-response decision",
+      pa[7] > round(g, 4) && !(pa[7] > g))
 check("Bayesian no borrowing with gamma = 0.95 rejects from 6 responses (type I 7.3%)",
       min(which(pa > 0.95)) - 1 == 6)
 
@@ -26,6 +30,21 @@ check("comparator output has the columns of simulate_trials", identical(sort(nam
 check("frequentist decisions: reject when y >= 7", identical(fq$reject, fq$y >= 7))
 check("frequentist decision time: entry + 30 / rate per basket",
       all(fq$time == rep(c(30, 30, 60, 40), each = 8)))
+
+## Identical no-borrowing decisions, patient counts and times in both horizon settings
+beta_post <- function(Y, N) bayes_summaries(Y, N, p0, "beta")
+for (h in c("fixed", "open")) {
+  d_comp <- design
+  d_comp$n_max <- if (h == "fixed") 30 else Inf
+  d_comp$n_cap <- 150
+  fq_h <- simulate_comparator(c(0.1, 0.3, 0.2, 0.45), d_comp, "frequentist: binomial test",
+                             8, 30, p0, alpha, seed = 21)
+  bn_h <- simulate_comparator(c(0.1, 0.3, 0.2, 0.45), d_comp, "Bayesian: no borrowing",
+                             8, 30, p0, alpha, seed = 21, threshold = g, post = beta_post)
+  check(sprintf("%s: calibrated Bayesian no borrowing matches binomial outcomes, decisions, n and own-basket time", h),
+        identical(bn_h[, c("y", "reject", "n", "time")], fq_h[, c("y", "reject", "n", "time")]) &&
+          all(bn_h$time == rep(c(30, 30, 60, 40), each = 8)))
+}
 
 ## Bayesian EXNEX: posterior from the one-way EXNEX engine, one analysis at the end
 eng <- engine_oneway(grid, 0.2, n_max = 30)
@@ -51,6 +70,7 @@ check("comparator_type", identical(comparator_type(c("two-way EX/NEX", "frequent
 
 ## The settings: every comparator runs on the unbalanced 4 x 3 layout
 stt <- new.env(); sys.source(file.path(root, "setting.R"), envir = stt)
+check("setting.R: Bayesian thresholds default to automatic calibration", identical(stt$bayes_threshold, "calibrate"))
 stt$n_calibration <- 200
 mc <- make_comparator; environment(mc) <- stt; md <- make_design; environment(md) <- stt
 rec <- stt$Recruitment$unbalanced; inn <- !is.na(rec$rate)

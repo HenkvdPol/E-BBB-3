@@ -14,6 +14,7 @@
 #   mkdir -p logs
 #   sbatch Additional_files/slurm/sim.slurm
 # Every task runs one line of parameters.txt: horizon, R, start seed, use_cluster.
+set -euo pipefail
 
 module purge
 module load ALICE/default
@@ -28,7 +29,9 @@ echo "Task index:    $SLURM_ARRAY_TASK_ID"
 echo "Parameters:    $PARAMS"
 echo "========================================="
 
-Rscript simulate.R $PARAMS
+run_id="slurm-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID}"
+Rscript simulate.R $PARAMS "$run_id"
 
-# Figures of this run (horizon = first parameter) in Result/<horizon>/Figures/
-Rscript create_plots.R $(echo $PARAMS | cut -d' ' -f1)
+# Select this task's completed run explicitly, even if another run has finished.
+horizon="${PARAMS%% *}"
+Rscript create_plots.R "$horizon" "$run_id"

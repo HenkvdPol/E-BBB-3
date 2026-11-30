@@ -4,9 +4,9 @@
 
 The study compares two kinds of methods.
 
-* **A. Seven e-value methods.** They are sequential: analyses every 5 time units, and a basket stops at E ≥ 20 or at
-  `n_max`. They differ only in the bet. Their type I error per basket is at most 5% in every scenario, by
-  construction.
+* **A. Seven e-value methods.** They are sequential: analyses every 5 time units, stopping at E ≥ 20 or at
+  `n_max` in the fixed design, and at efficacy or e-value futility in the open design. They differ only in the bet.
+  Their type I error per basket is at most 5% under the conditional null assumptions below.
 * **B. Three comparators.** They are **not** e-values. Each basket is analysed once, at exactly `n_fixed = 30`
   patients, with no interim analyses and no early stopping:
   * a frequentist test;
@@ -17,7 +17,7 @@ The shape of the symbols shows the type too: circle, triangle or square.
 
 ## A. The e-value methods
 
-Every method in the study is an e-value test. None of them rejects because a posterior probability is high.
+The seven methods in this section are e-value tests. None rejects because a posterior probability is high.
 
 **How every basket is tested:**
 1. Per basket, the null hypothesis is H0: p ≤ p0 (p0 = 0.10).
@@ -28,9 +28,10 @@ Every method in the study is an e-value test. None of them rejects because a pos
    we expect.
 4. A basket is rejected when its e-value reaches 1/alpha = 20.
 
-**Why the type I error holds for every method.** It is at most alpha = 0.05 per basket, at any time and with any
-stopping rule. The only condition is that the prior is fixed before the block is seen. How the prior was built does
-not matter.
+**Why the type I error holds for every method.** It is at most alpha = 0.05 per null basket, at any time and with any
+stopping rule, provided its response probability conditional on the available past is at most p0. Each bet must be
+a normalized nonnegative prior supported on p > p0, fixed before its block is seen. The simulation's independent
+Bernoulli outcomes satisfy the conditional assumption. How the prior was built otherwise affects efficiency.
 
 **What the methods differ in: only the bet.** Bayesian modelling enters only there. Each method fits a Bayesian
 model to the data so far, its own basket and (except "no borrowing") the other baskets. Its posterior for the
@@ -40,11 +41,13 @@ basket is used as the next prior.
 * **A bad bet** (e.g. borrowing from baskets that differ) only costs power or patients. It never costs type I error
   control.
 
-None of the seven e-value methods rejects on a posterior probability. Such a rule needs calibration by simulation
-and has no anytime guarantee; the Bayesian comparators of section B are of this kind.
+None of the seven e-value methods rejects on a posterior probability. The posterior-probability rules in section B
+need fixed-sample calibration (exact for no borrowing, simulated for EXNEX) and have no anytime guarantee.
 
 The open-ended design also uses a second e-value per basket, for futility. It tests H: p ≥ p1 (p1 = 0.30), using
 the same posterior restricted to p < p1. A basket stops for futility when that e-value reaches 1/beta = 5.
+For a basket whose conditional response probability is at least p1, the probability of such a futility stop is at
+most beta. This does not guarantee 80% rejection by the simulation cap; baskets still open at `n_cap` are unresolved.
 
 ## The seven priors (bets)
 
@@ -59,7 +62,7 @@ patients n so far. All Beta priors start from Beta(1, 1), i.e. uniform.
 | `EX/NEX` | EX/NEX: biomarker group | same biomarker group, if the basket fits | A mixture of two bets: EX (as "power, column") and NEX (as "no borrowing"), each with prior probability 0.5. The weights are updated by how well each explains the basket's own data, so a basket that looks different stops borrowing. |
 | `similarity` | Similarity weights (JSD) | every other basket, by similarity | Each other basket's data are added with weight (1 − JSD)². JSD is the Jensen–Shannon divergence between the two baskets' own Beta posteriors: 0 if they look identical, 1 if completely different. Weights below 0.3 are set to 0. Baskets that *look* alike are pooled, whatever their row or column. |
 | `two-way EX/NEX` | Two-way EX/NEX | tumour type **and** biomarker, as a model | A hierarchical model on the logit scale (details below). Fitted by MCMC on a grid. This is our own model; it replaces the Stan fit of eBBB. |
-| `oracle` | Oracle (true rate) | the truth | Bets exactly on the true rate of an active basket, and on p1 for a null basket. This is the best possible bet, but unattainable: a benchmark, not a method. |
+| `oracle` | Oracle (true rate) | the truth | Bets exactly on the true rate of an active basket, and on p1 for a null basket. This truth-informed benchmark is unavailable in practice and is not an upper bound on finite-horizon power. |
 
 **Two-way EX/NEX model.**
 * **EX (exchangeable):** logit p = μ + a(tumour type) + b(biomarker group) + ε.
@@ -93,24 +96,32 @@ They use the same patients as the e-value methods: the first 30 of every basket,
 * EX: logit p ~ N(μ, τ²), with μ ~ N(logit p0, 10²) and τ ~ half-normal(1).
 * NEX: logit p ~ N(logit 0.2, 1/0.2 + 1/0.8).
 * P(EX) = 0.5.
-* It is computed exactly on a grid by `engine_oneway()`, which was validated against JAGS earlier.
+* `engine_oneway()` uses deterministic quadrature, not MCMC. The implemented grid truncates μ to [-8, 4]
+  (step 0.15), τ to 0.05, 0.15, ..., 3.95, and logit p to approximately [-10, 6] (step 0.05), normalizing the
+  normal cell probabilities on that support. It is an approximation to the continuous-prior model; the broad
+  μ prior has substantial mass outside the grid. Earlier JAGS comparisons and support/spacing sensitivity
+  checks concern numerical accuracy, not exact equality to an untruncated model.
 
 **Threshold γ** (`bayes_threshold` in `setting.R`).
-* The default is `'calibrate'`: γ is chosen under the global null (every p = p0) so that the type I error per basket
-  is at most α = 0.05 there. This is done once per recruitment design, before the simulation, and written to
+* The default is `'calibrate'`: γ is chosen to target per-basket type I error α = 0.05. This is done once per
+  recruitment design, before the simulation, and written to
   `Result/<horizon>/thresholds.csv`.
-  * `Bayesian: no borrowing` is calibrated exactly. γ = 0.9694, which makes the **same decisions as the exact
-    binomial test** (reject from 7 of 30). With a flat prior, a calibrated Bayesian test is the exact test.
+  * `Bayesian: no borrowing` is calibrated exactly. With the full-precision γ ≈ 0.9694368793642931 and strict `>`,
+    it makes the **same decisions as the exact binomial test** (reject from 7 of 30). Its per-basket type I error
+    is therefore at most α in every configuration of the other baskets. Keep automatic calibration: manually
+    entering the rounded γ = 0.9694 would include 6 of 30 and raise the type I error to 7.3%.
   * `Bayesian: EXNEX` is calibrated by simulating 10,000 global-null trials (`n_calibration`). With 12 baskets,
-    γ ≈ 0.89.
-* **The guarantee holds in the global null only.** In other scenarios a borrowing Bayesian test can exceed α for a
-  null basket next to active ones. This is the main contrast with the e-value methods.
+    γ ≈ 0.89. The empirical pooled rejection fraction is at most α in those calibration trials. This is not an
+    exact population guarantee: assess error in independent trials, with Monte Carlo uncertainty that accounts
+    for dependence among baskets within each trial.
+* **EXNEX targets the global null only.** In mixed scenarios a null basket next to active ones can exceed α.
+  Global-null calibration also does not provide strong FWER control across mixed configurations.
 * **A fixed threshold instead.** Set `bayes_threshold <- 0.95`. Without calibration, `Bayesian: no borrowing` then
   rejects from 6 of 30, with a type I error of 7.3%.
 
 **Decision time.**
-* The frequentist test decides for each basket at its own 30th patient.
-* The Bayesian tests decide for all baskets together, when the last basket reaches 30 patients.
+* The frequentist test and Bayesian no borrowing decide for each basket at its own 30th patient.
+* Bayesian EXNEX decides for all baskets together, when the last basket reaches 30 patients.
 * The comparators run in both the fixed and the open-ended run with the same results, so both figure sets show them.
 
 ## Leaving methods out
@@ -121,12 +132,16 @@ They use the same patients as the e-value methods: the first 30 of every basket,
 
 ## How to read the comparisons
 
-* **Type I error per basket** is at most 0.05 for all seven by construction. Differences are below 0.05 and say how
-  conservative each bet is for null baskets.
-* **FWER** (at least one false rejection in the trial) is not controlled. It grows with the number of null baskets.
-  The oracle has the highest FWER: it bets on p1 for every null basket, which is the most powerful bet against p0.
-* **Power and sample size.** In the open-ended design the two stopping rules keep the power at p1 at 1 − beta = 0.8
-  or more (about 0.9 in the study) for every method. A better bet shows mainly as *fewer patients*. In the fixed design (at most 30 per basket) it shows as *more power*.
+* **Type I error per basket** is at most 0.05 for all seven e-value methods under the stated conditional null.
+  Simulated rejection fractions fluctuate around their population values; report their Monte Carlo uncertainty.
+* **FWER** (at least one false rejection in the trial) is not controlled at 5%. Multiple null baskets create
+  additional opportunities for a false rejection.
+  The oracle's ranking is an empirical result, not a universal ordering of FWER or power.
+* **Power and sample size.** The open-ended futility bound is P(futility stop) ≤ beta for p ≥ p1. At a finite
+  simulation cap, P(reject by cap) ≥ 1 − beta − P(still open at cap); an 80% eventual-power statement additionally
+  requires almost-sure resolution. Compare power, patient count and unresolved fractions together. In the fixed
+  design (at most 30 per basket), a better bet may improve power. The exact binomial/Bayesian no-borrowing tests
+  have attained error 2.58% at p0, while EXNEX targets 5%; power differences also reflect that error-rate difference.
 * **Futility.** In the open-ended design, borrowing also changes the futility bet. If neighbours pull the estimate
   towards p1, the futility e-value grows more slowly. Baskets then run longer, which costs patients but finds more
   active baskets.
