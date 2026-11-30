@@ -57,6 +57,25 @@ inflation is still an open statistical issue. The storage change does not solve 
 
 Keep this change small. Do not alter comparator calibration or hyperpriors, launch a new
 production simulation, or regenerate the historical setup/deck as part of storage validation.
+## Verification done (Claude, 2026-11-30)
+
+All checks ran on disposable copies with tiny settings: 2–3 trials per cell, 2 scenarios, 5 methods, and 400
+calibration trials. No production simulation was run.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Two runs with the same R and seed | Separate folders; the first run's `results.Rdata` unchanged (md5); identical rejections. Reusing an explicit ID, including a partial run's ID, stops with "Run already exists". |
+| 2 | Plotting after changing `p0`, `Models`, `bayes_threshold` and `n_fixed` in `setting.R` | The table keeps the run's 5 methods. The captions show the saved γ (0.9694 exact, 0.8894 empirical) and n = 30. |
+| 3 | A deliberately failed run (unknown method) | Exit 1. `run.rds` has `complete = FALSE` and the checkpoints remain. `latest.txt` still names the previous run. Plotting the failed run stops with "Run is incomplete". After a successful run, `cells/` is empty (`keep_cell_files = FALSE`). |
+| 4 | Comparators on the unbalanced design | Binomial test and Bayesian no borrowing: identical decisions and per-basket decision times (4 distinct times). EXNEX: one time, 120 = the last basket's 30th patient. |
+| 5 | Open-ended tiny run | The caption names efficacy E ≥ 20, futility E^f ≥ 5 (p1 = 0.3) and `n_cap = 150`. `platform.csv` has `open_any`. The table renders. |
+| 6 | Legacy selection, using the researcher's open run (154 cells, R = 2000, seed 2026) | `create_plots.R open 2000 2026` reads the exact cells, warns about missing saved settings and writes no `results.Rdata`. `create_plots.R open legacy` leaves the old `results.Rdata` unchanged (md5) and does not move `latest.txt`. |
+
+**Tests.** The full suite gives 199 PASS, 0 FAIL, 0 SKIP with `--slow` (JAGS available locally); 46 R files parse.
+
+**One fix.** In `sim.slurm`, `set -u` now comes after `module load`, because Lmod module scripts can read unset
+variables. `bash -n` passes. The SLURM script itself was not run here.
+
 `Additional_files/setup.tex`, `setup.pdf` and the existing presentation need a later refresh.
 
 ---

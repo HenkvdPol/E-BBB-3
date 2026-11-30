@@ -529,3 +529,19 @@ once at `n_fixed = 30` patients, using the same patients as the e-value methods 
   and presentation are not regenerated in this small change and need a later refresh.
 * This entry records the implementation scope; executed checks are reported with the
   change, not inferred from the checklist. No new full simulation is claimed here.
+
+---
+
+## 2026-11-30 — Run storage (PR #14) verified and merged
+
+* **Verification.** Claude ran the six-point checklist in `CLAUDE_NEXT_STEP.md` on tiny disposable runs:
+  * separate run folders, with no overwriting;
+  * plotting uses the run's saved settings;
+  * a failed run leaves the latest completed run as the default;
+  * equal decisions and times for the binomial test and Bayesian no borrowing, and the joint time for EXNEX;
+  * open-ended captions;
+  * legacy selection without side effects.
+* **Tests.** 199 PASS with `--slow`.
+* **Fix.** `sim.slurm` now turns on `set -u` only after the modules are loaded.
+* **Not changed.** The production results, the deck and `setup.pdf` are not regenerated; the set-up's storage
+  section still needs a refresh.

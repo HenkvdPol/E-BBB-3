@@ -14,11 +14,13 @@
 #   mkdir -p logs
 #   sbatch Additional_files/slurm/sim.slurm
 # Every task runs one line of parameters.txt: horizon, R, start seed, use_cluster.
-set -euo pipefail
+set -eo pipefail
 
 module purge
 module load ALICE/default
 module load R/4.4.2-gfbf-2024a
+# Unset variables are errors from here on (not earlier: module scripts may use them).
+set -u
 
 cd "$SLURM_SUBMIT_DIR"
 PARAMS=$(sed -n "${SLURM_ARRAY_TASK_ID}p" Additional_files/slurm/parameters.txt)
