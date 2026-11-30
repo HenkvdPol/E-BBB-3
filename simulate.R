@@ -6,6 +6,7 @@
 #   Rscript simulate.R                         test setting: 2 trials per cell
 #   Rscript simulate.R fixed 1000 20261126 TRUE  (horizon, R, start seed, use_cluster)
 # On the cluster: Additional_files/slurm/sim.slurm (one line of parameters.txt per task).
+# Figures afterwards: Rscript create_plots.R fixed   (or open)
 
 source('setting.R')
 
@@ -38,14 +39,13 @@ sim$id <- 1:nrow(sim)
 
 # Necessary libraries
 library(Matrix)
-library(ggplot2)
 library(foreach)
 library(doParallel)
 
 # Additional functions in use.
 source('additional_functions.R')
 
-dir.create(file.path('Result', horizon), showWarnings = FALSE, recursive = TRUE)
+dir.create(file.path('Result', horizon, 'cells'), showWarnings = FALSE, recursive = TRUE)
 
 
 ################################################################################
@@ -87,8 +87,8 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
   Result$Simulation <- id
   Result$seconds <- (proc.time() - start)[['elapsed']]
 
-  # We save the results for every simulation cell.
-  save(Result, file = paste0('Result/', horizon, '/sim-', R, '-', startSeed, '-', id, '.Rdata'))
+  # We save the results for every simulation cell (combined into one data frame at the end).
+  save(Result, file = paste0('Result/', horizon, '/cells/sim-', R, '-', startSeed, '-', id, '.Rdata'))
 
   # Return the id.
   return(id)
@@ -141,41 +141,34 @@ if(!use_cluster){
 
 
 ################################################################################
-# Combine all cells: summaries and figures
+# Combine all cells into one data frame, and summaries
 ################################################################################
 
-files <- paste0('Result/', horizon, '/sim-', R, '-', startSeed, '-', sim$id, '.Rdata')
+files <- paste0('Result/', horizon, '/cells/sim-', R, '-', startSeed, '-', sim$id, '.Rdata')
 
 if(all(file.exists(files))){
-  all_results <- list()
-  for(i in seq_along(files)){
-    load(files[i])
-    all_results[[i]] <- Result
+  # One data frame with all cells: one row per trial and basket.
+  Results <- combine_results(files, names(Scenario), Models)
+  save(Results, file = file.path('Result', horizon, 'results.Rdata'))
+  if(!keep_cell_files){
+    file.remove(files)
   }
-  d <- do.call(rbind, all_results)
-  d$scenario <- factor(d$scenario, levels = names(Scenario))
-  d$engine <- factor(d$engine, levels = Models)
 
   # Per basket and per platform. Per-basket type I error and FWER are separate columns.
-  baskets <- summarise_baskets(d)
-  platform <- summarise_platform(d)
+  baskets <- summarise_baskets(Results)
+  platform <- summarise_platform(Results)
   write.csv(baskets, file.path('Result', horizon, 'baskets.csv'), row.names = FALSE)
   write.csv(platform, file.path('Result', horizon, 'platform.csv'), row.names = FALSE)
 
   # Run time per cell
-  timing <- unique(d[, c('Simulation', 'recruitment', 'scenario', 'engine', 'seconds')])
+  timing <- unique(Results[, c('Simulation', 'recruitment', 'scenario', 'engine', 'seconds')])
   write.csv(timing, file.path('Result', horizon, 'timing.csv'), row.names = FALSE)
-
-  # Figures per recruitment design
-  for(r in names(Recruitment)){
-    save_plot(plot_baskets(baskets, r, alpha), file.path('Result', horizon, paste0('fig_baskets_', r)), 11, 14)
-    save_plot(plot_tradeoff(platform, r), file.path('Result', horizon, paste0('fig_tradeoff_', r)), 11, 8)
-  }
 
   # What was run, for reproducibility
   sha <- tryCatch(system2('git', c('rev-parse', 'HEAD'), stdout = TRUE), error = function(e){NA})
   writeLines(c(paste('git', sha), paste('arguments:', paste(args, collapse = ' ')),
                capture.output(sessionInfo())),
              file.path('Result', horizon, 'session.txt'))
-  cat('\n Summaries and figures in', file.path('Result', horizon), '\n')
+  cat('\n Results and summaries in', file.path('Result', horizon),
+      '\n Figures: Rscript create_plots.R', horizon, '\n')
 }

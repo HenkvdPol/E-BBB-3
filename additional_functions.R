@@ -1294,7 +1294,7 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
   # One row per (trial, basket)
   out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
                     row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
-                    p_true = rep(p_true, each = S), null = rep(p_true <= grid$p0, each = S),
+                    p_true = rep(p_true, each = S), null = rep(p_true <= grid$p0 + 1e-12, each = S),   # tolerance for rounding
                     reject = as.vector(status == 1), stopped = as.vector(status == 2),
                     open = as.vector(status == 4), n = as.vector(n), y = as.vector(y),
                     logE = as.vector(logE), logEf = as.vector(logEf), lapply(res, as.vector))
@@ -1361,7 +1361,7 @@ make_engine <- function(model, layout, p_true){
     return(engine_ebbb(grid, layout, "similarity", a0, b0, epsilon = epsilon, tau = tau))
   }
   if(model == "oracle"){
-    q <- list(true = p_true, eff = ifelse(p_true > p0, p_true, p1), fut = ifelse(p_true < p1, p_true, p0))
+    q <- list(true = p_true, eff = ifelse(p_true > p0 + 1e-12, p_true, p1), fut = ifelse(p_true < p1, p_true, p0))
     return(engine_ebbb(grid, layout, "oracle", q = q))
   }
 
@@ -1391,7 +1391,7 @@ make_engine <- function(model, layout, p_true){
 
 ################################################################################
 ################################################################################
-# Part 4. Summaries and figures
+# Part 4. Combining the cells and summaries (the figures are made by create_plots.R)
 #
 # The guarantee is per basket: P(reject) <= alpha for every basket with p <= p0.
 # The platform-wide FWER (any null basket rejected) is not controlled at alpha and is
@@ -1399,6 +1399,59 @@ make_engine <- function(model, layout, p_true){
 # columns open / open_any report how often n_cap was reached.
 ################################################################################
 ################################################################################
+
+################################################################################
+# All simulation cells in one data frame
+################################################################################
+combine_results <- function(files, scenarios = NULL, models = NULL){
+  # files = the .Rdata files of the cells (each with the data frame Result)
+  # scenarios, models = names in the order of setting.R (order of the factor levels)
+  # Returns one data frame, one row per trial and basket. Text columns become factors,
+  # which keeps the data frame small (about 3.5 million rows for 154 cells x 2000 trials).
+  out <- vector("list", length(files))
+  for(i in seq_along(files)){
+    load(files[i])
+    out[[i]] <- Result
+  }
+  d <- do.call(rbind, out)
+  rownames(d) <- NULL
+  if(is.null(scenarios)){
+    scenarios <- unique(d$scenario)
+  }
+  if(is.null(models)){
+    models <- unique(d$engine)
+  }
+  d$scenario <- factor(d$scenario, levels = scenarios)
+  d$engine <- factor(d$engine, levels = models)
+  d$recruitment <- factor(d$recruitment)
+  d$basket <- factor(d$basket)
+  d$horizon <- factor(d$horizon)
+  return(d)
+}
+
+################################################################################
+# Results per trial: false rejections, missed active baskets, sample size
+################################################################################
+summarise_trials <- function(d, by = c("recruitment", "scenario", "engine")){
+  # d = combined results (combine_results), one row per trial and basket
+  # Returns one row per cell and trial with the number of null and active baskets,
+  # false rejections (null baskets rejected), true rejections, missed active baskets
+  # (not rejected), the total sample size and the duration of the trial.
+  key <- interaction(d[, c(by, "trial")], drop = TRUE, lex.order = TRUE)
+  first <- !duplicated(key)
+  sums <- rowsum(cbind(null = d$null, active = !d$null, false_rej = d$reject & d$null,
+                       true_rej = d$reject & !d$null, N = d$n), key, reorder = FALSE)
+  out <- d[first, c(by, "trial")]
+  out$n_null <- sums[, "null"]
+  out$n_active <- sums[, "active"]
+  out$false_rej <- sums[, "false_rej"]
+  out$true_rej <- sums[, "true_rej"]
+  out$missed <- out$n_active - out$true_rej
+  out$N <- sums[, "N"]
+  out$duration <- as.vector(tapply(d$time, key, max)[as.character(key[first])])
+  rownames(out) <- NULL
+  return(out)
+}
 
 ################################################################################
 # Results per basket
@@ -1470,60 +1523,3 @@ summarise_platform <- function(d, by = c("recruitment", "scenario", "engine")){
   return(out)
 }
 
-# Colours of the borrowing models in the figures
-engine_colours <- c("no borrowing" = "#000000", "power, equal" = "#E69F00", "power, column" = "#56B4E9",
-                    "EX/NEX" = "#009E73", "similarity" = "#CC79A7", "two-way EX/NEX" = "#D55E00",
-                    "oracle" = "#999999",
-                    "none" = "#7a7a7a", "one-way EXNEX" = "#0072B2",
-                    "one-way EXNEX, scaled Beta" = "#F0E442", "two-way EXNEX" = "#8B2500")
-
-################################################################################
-# Figure: rejection rate per basket
-################################################################################
-plot_baskets <- function(b, recruitment, alpha){
-  # b = summarise_baskets output; null baskets (open symbols) against alpha,
-  # active baskets (filled symbols) show the power
-  library(ggplot2)
-  b <- b[b$recruitment == recruitment, ]
-  b$type <- ifelse(b$null, "null basket (type I error)", "active basket (power)")
-  p <- ggplot(b, aes(basket, reject, colour = engine, shape = type)) +
-    geom_hline(yintercept = alpha, linetype = "dashed", colour = "grey40") +
-    geom_linerange(aes(ymin = pmax(reject - 2 * reject_se, 0), ymax = pmin(reject + 2 * reject_se, 1)),
-                   position = position_dodge(width = 0.75), linewidth = 0.4) +
-    geom_point(position = position_dodge(width = 0.75), size = 1.6) +
-    scale_shape_manual(values = c("null basket (type I error)" = 1, "active basket (power)" = 16)) +
-    scale_colour_manual(values = engine_colours) +
-    facet_wrap(~ scenario, ncol = 2) +
-    labs(x = "basket (tumour type - biomarker group)", y = "rejection rate", colour = "borrowing", shape = NULL,
-         title = sprintf("Rejection per basket (%s recruitment); dashed line: alpha per basket", recruitment)) +
-    theme_bw(base_size = 10) +
-    theme(legend.position = "bottom", legend.box = "vertical",
-          axis.text.x = element_text(angle = 45, hjust = 1))
-  return(p)
-}
-
-################################################################################
-# Figure: power against expected total sample size
-################################################################################
-plot_tradeoff <- function(pl, recruitment){
-  # pl = summarise_platform output; one panel per scenario with active baskets
-  library(ggplot2)
-  pl <- pl[pl$recruitment == recruitment & !is.na(pl$power_basket_mean), ]
-  p <- ggplot(pl, aes(N_mean, power_basket_mean, colour = engine)) +
-    geom_point(size = 2.5) +
-    scale_colour_manual(values = engine_colours) +
-    facet_wrap(~ scenario, ncol = 3, scales = "free_x") +
-    labs(x = "expected total sample size", y = "mean power over active baskets", colour = "borrowing",
-         title = sprintf("Power against sample size (%s recruitment)", recruitment)) +
-    theme_bw(base_size = 10) +
-    theme(legend.position = "bottom")
-  return(p)
-}
-
-################################################################################
-# Save a figure as pdf and png
-################################################################################
-save_plot <- function(p, file, width, height){
-  ggplot2::ggsave(paste0(file, ".pdf"), p, width = width, height = height)
-  ggplot2::ggsave(paste0(file, ".png"), p, width = width, height = height, dpi = 150)
-}

@@ -30,8 +30,25 @@ look_every <- 5
 J <- 4
 L <- 3
 
-# Borrowing models (priors of the e-value) that are compared: the priors of eBBB
-# (LR_evalue_multiple) and our two-way EX/NEX in place of its Stan fit.
+# Borrowing models that are compared. EVERY model is an e-value test: a basket is rejected
+# when its e-value reaches 1/alpha, so the type I error per basket is at most alpha for
+# all of them. The models only differ in the prior that the e-value bets with (the
+# alternative), fitted at every analysis to the data so far and restricted to p > p0:
+#   'no borrowing'   Beta(a0, b0) updated with the basket's own data only.
+#   'power, equal'   power prior: own data + the data of the baskets with the same tumour
+#                    type (weight 0.5) and the same biomarker group (weight 0.5).
+#   'power, column'  power prior: own data + the data of the same biomarker group (weight 1).
+#   'EX/NEX'         mixture: exchangeable with the same biomarker group (as 'power, column')
+#                    or not exchangeable (as 'no borrowing'); prior probability p_ex,
+#                    updated by how well each explains the basket's own data.
+#   'similarity'     own data + the data of every other basket, weighted by how similar its
+#                    response rate looks: (1 - Jensen-Shannon divergence)^epsilon, 0 below tau.
+#   'two-way EX/NEX' hierarchical model: logit p = mu + tumour effect + biomarker effect +
+#                    noise (EX), or a separate basket (NEX); fitted by MCMC on a grid.
+#   'oracle'         bets on the true response rate (p1 for a null basket): the best
+#                    possible bet, a benchmark only.
+# The first five and the oracle are the priors of eBBB (LR_evalue_multiple); the two-way EX/NEX replaces
+# its Stan fit. Details: Additional_files/docs/borrowing-methods.md.
 Models <- c('no borrowing', 'power, equal', 'power, column', 'EX/NEX', 'similarity',
             'two-way EX/NEX', 'oracle')
 
@@ -75,9 +92,10 @@ Scenario <- list(
   'one active basket'    = c(p1, p0, p0,     p0, p0, p0,     p0, p0, p0,     p0, p0, p0),
   'tumour type 1 and biomarker 1 active'
                          = c(p1, p1, p1,     p1, p0, p0,     p1, p0, p0,     p1, p0, p0),
-  # logit p = logit p0 + tumour effect (0, 1/3, 2/3, 1) + biomarker effect (0, 0.5, 1)
+  # logit p = logit p0 + tumour effect (0, 1/3, 2/3, 1) + biomarker effect (0, 0.5, 1);
+  # rounded, so that basket (1,1) is exactly p0 (a null basket)
   'additive tumour + biomarker'
-                         = as.vector(t(plogis(qlogis(p0) + outer(c(0, 1, 2, 3) / 3, c(0, 0.5, 1), '+')))),
+                         = round(as.vector(t(plogis(qlogis(p0) + outer(c(0, 1, 2, 3) / 3, c(0, 0.5, 1), '+')))), 6),
   'diagonal interaction' = c(p1, p0, p0,     p0, p1, p0,     p0, p0, p1,     p0, p0, p0),
   'mixed active and null'= c(p1, p1, p0,     p1, p0, p0,     p0, p0, p1,     p0, p1, p0),
   'strong heterogeneity' = c(0.05, p0, 0.45, p0, p1, p0,     0.60, p0, 0.05, p1, 0.05, p0))
@@ -91,6 +109,12 @@ R <- 1000
 
 # Use parallel computing or not.
 use_cluster <- TRUE
+
+# Saving the results. All cells are combined into one data frame, Results, saved in
+# Result/<horizon>/results.Rdata (one row per trial and basket). Every cell is also saved
+# separately in Result/<horizon>/cells/ while the simulation runs; keep_cell_files = FALSE
+# deletes these separate files once they are combined.
+keep_cell_files <- TRUE
 
 # Starting seed for reproducibility.
 startSeed0 <- 20261126
