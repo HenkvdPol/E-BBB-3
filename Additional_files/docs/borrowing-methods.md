@@ -1,6 +1,21 @@
-# The borrowing methods, explained (2026-11-30)
+# The methods, explained (2026-11-30)
 
-## All seven are e-value tests
+## Overview
+
+The study compares two kinds of methods.
+
+* **A. Seven e-value methods.** They are sequential: analyses every 5 time units, and a basket stops at E ≥ 20 or at
+  `n_max`. They differ only in the bet. Their type I error per basket is at most 5% in every scenario, by
+  construction.
+* **B. Three comparators.** They are **not** e-values. Each basket is analysed once, at exactly `n_fixed = 30`
+  patients, with no interim analyses and no early stopping:
+  * a frequentist test;
+  * two Bayesian tests.
+
+In the figures and tables every method name starts with its type: "E-value |", "Frequentist |" or "Bayesian |".
+The shape of the symbols shows the type too: circle, triangle or square.
+
+## A. The e-value methods
 
 Every method in the study is an e-value test. None of them rejects because a posterior probability is high.
 
@@ -25,9 +40,8 @@ basket is used as the next prior.
 * **A bad bet** (e.g. borrowing from baskets that differ) only costs power or patients. It never costs type I error
   control.
 
-None of the seven methods is "just the Bayesian method" in the sense of a decision rule such as reject if
-P(p > p0 | data) > 0.95. Such a rule needs calibration by simulation and has no anytime guarantee. It could be added
-as an extra comparator (see the end).
+None of the seven e-value methods rejects on a posterior probability. Such a rule needs calibration by simulation
+and has no anytime guarantee; the Bayesian comparators of section B are of this kind.
 
 The open-ended design also uses a second e-value per basket, for futility. It tests H: p ≥ p1 (p1 = 0.30), using
 the same posterior restricted to p < p1. A basket stops for futility when that e-value reaches 1/beta = 5.
@@ -64,6 +78,47 @@ patients n so far. All Beta priors start from Beta(1, 1), i.e. uniform.
 * Code: `engine_ebbb()` and `engine_twoway()` in `additional_functions.R`. Agreement with eBBB:
   `docs/ebbb-alignment.md`.
 
+## B. The comparators (not e-values)
+
+They use the same patients as the e-value methods: the first 30 of every basket, from the same seed.
+
+| Name in the code | Name in the figures | Decision at 30 patients per basket |
+|---|---|---|
+| `frequentist: binomial test` | Frequentist \| Exact binomial test | One-sided exact binomial test of H0: p ≤ p0 at α = 0.05, per basket. It rejects from 7 of 30 responses; the exact type I error is 2.6%. |
+| `Bayesian: no borrowing` | Bayesian \| No borrowing, Beta(1, 1) | Posterior Beta(1 + y, 1 + 30 − y) per basket. It rejects when P(p > p0 \| data) > γ. |
+| `Bayesian: EXNEX` | Bayesian \| EXNEX | EXNEX model (Neuenschwander et al., 2016) of all baskets at once, as compared in Zhou and Ji (2021, RoBoT, *Biostatistics* 22:897–912, PMID 32061093). It rejects when P(p > p0 \| data) > γ. |
+
+**EXNEX model** (`bayes_exnex` in `setting.R`).
+* One-way: all baskets may be exchangeable, ignoring tumour type and biomarker.
+* EX: logit p ~ N(μ, τ²), with μ ~ N(logit p0, 10²) and τ ~ half-normal(1).
+* NEX: logit p ~ N(logit 0.2, 1/0.2 + 1/0.8).
+* P(EX) = 0.5.
+* It is computed exactly on a grid by `engine_oneway()`, which was validated against JAGS earlier.
+
+**Threshold γ** (`bayes_threshold` in `setting.R`).
+* The default is `'calibrate'`: γ is chosen under the global null (every p = p0) so that the type I error per basket
+  is at most α = 0.05 there. This is done once per recruitment design, before the simulation, and written to
+  `Result/<horizon>/thresholds.csv`.
+  * `Bayesian: no borrowing` is calibrated exactly. γ = 0.9694, which makes the **same decisions as the exact
+    binomial test** (reject from 7 of 30). With a flat prior, a calibrated Bayesian test is the exact test.
+  * `Bayesian: EXNEX` is calibrated by simulating 10,000 global-null trials (`n_calibration`). With 12 baskets,
+    γ ≈ 0.89.
+* **The guarantee holds in the global null only.** In other scenarios a borrowing Bayesian test can exceed α for a
+  null basket next to active ones. This is the main contrast with the e-value methods.
+* **A fixed threshold instead.** Set `bayes_threshold <- 0.95`. Without calibration, `Bayesian: no borrowing` then
+  rejects from 6 of 30, with a type I error of 7.3%.
+
+**Decision time.**
+* The frequentist test decides for each basket at its own 30th patient.
+* The Bayesian tests decide for all baskets together, when the last basket reaches 30 patients.
+* The comparators run in both the fixed and the open-ended run with the same results, so both figure sets show them.
+
+## Leaving methods out
+
+* **Before a run:** delete (or comment out) a method's line in `Models` (`setting.R`). Methods added at the end keep
+  the seeds of the other methods.
+* **After a run:** set `models_to_plot` in `create_plots.R` to show only some methods in the figures and tables.
+
 ## How to read the comparisons
 
 * **Type I error per basket** is at most 0.05 for all seven by construction. Differences are below 0.05 and say how
@@ -78,8 +133,8 @@ patients n so far. All Beta priors start from Beta(1, 1), i.e. uniform.
 
 ## Possible extensions
 
-These are not implemented. The storage (`results.Rdata`) and `create_plots.R` work for any number of models and
+These are not implemented. The storage (`results.Rdata`) and `create_plots.R` work for any number of methods and
 scenarios.
-* A Bayesian decision rule as comparator, e.g. EX/NEX with reject if P(p > p0 | data) > c, with c calibrated to
-  alpha.
+* Calibrating the Bayesian comparators to the FWER instead of the per-basket type I error.
+* A two-way EXNEX Bayesian comparator.
 * Sensitivity to the two-way hyperparameters, and two-way variants (row only, column only).

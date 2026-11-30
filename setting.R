@@ -30,10 +30,13 @@ look_every <- 5
 J <- 4
 L <- 3
 
-# Borrowing models that are compared. EVERY model is an e-value test: a basket is rejected
-# when its e-value reaches 1/alpha, so the type I error per basket is at most alpha for
-# all of them. The models only differ in the prior that the e-value bets with (the
-# alternative), fitted at every analysis to the data so far and restricted to p > p0:
+# Methods that are compared. To leave a method out, delete (or comment out) its line;
+# nothing else needs to change. Adding methods at the end keeps the seeds of the others.
+#
+# A. E-value methods (framework.tex): sequential; a basket is rejected when its e-value
+#    reaches 1/alpha, so the type I error per basket is at most alpha in EVERY scenario.
+#    They only differ in the prior the e-value bets with, fitted at every analysis to the
+#    data so far and restricted to p > p0:
 #   'no borrowing'   Beta(a0, b0) updated with the basket's own data only.
 #   'power, equal'   power prior: own data + the data of the baskets with the same tumour
 #                    type (weight 0.5) and the same biomarker group (weight 0.5).
@@ -47,10 +50,51 @@ L <- 3
 #                    noise (EX), or a separate basket (NEX); fitted by MCMC on a grid.
 #   'oracle'         bets on the true response rate (p1 for a null basket): the best
 #                    possible bet, a benchmark only.
-# The first five and the oracle are the priors of eBBB (LR_evalue_multiple); the two-way EX/NEX replaces
-# its Stan fit. Details: Additional_files/docs/borrowing-methods.md.
-Models <- c('no borrowing', 'power, equal', 'power, column', 'EX/NEX', 'similarity',
-            'two-way EX/NEX', 'oracle')
+#   The first five and the oracle are the priors of eBBB (LR_evalue_multiple); the two-way
+#   EX/NEX replaces its Stan fit.
+#
+# B. Comparators (NOT e-values): one analysis per basket at exactly n_fixed patients, no
+#    early stopping, in both the fixed and the open-ended run:
+#   'frequentist: binomial test'  one-sided exact binomial test of H0: p <= p0 at level
+#                                 alpha, per basket.
+#   'Bayesian: no borrowing'      reject when P(p > p0 | data) > gamma, Beta(bayes_a0,
+#                                 bayes_b0) prior per basket.
+#   'Bayesian: EXNEX'             reject when P(p > p0 | data) > gamma under the EXNEX model
+#                                 (Neuenschwander et al. 2016) of all baskets, as compared
+#                                 in Zhou and Ji (2021, RoBoT; PMID 32061093).
+#   gamma: see bayes_threshold below.
+# Details: Additional_files/docs/borrowing-methods.md.
+Models <- c(
+  # A. E-value methods
+  'no borrowing',
+  'power, equal',
+  'power, column',
+  'EX/NEX',
+  'similarity',
+  'two-way EX/NEX',
+  'oracle',
+  # B. Comparators
+  'frequentist: binomial test',
+  'Bayesian: no borrowing',
+  'Bayesian: EXNEX')
+
+# Settings of the comparators.
+# Patients per basket at the single analysis.
+n_fixed <- 30
+# Threshold gamma of the Bayesian comparators: 'calibrate' = calibrated under the global
+# null (every p = p0) so that the type I error per basket is at most alpha there (per
+# recruitment design); or a number used as it is, e.g. 0.95.
+bayes_threshold <- 'calibrate'
+# Simulated global-null trials for the calibration of 'Bayesian: EXNEX' ('Bayesian: no
+# borrowing' is calibrated exactly).
+n_calibration <- 10000
+# Prior of 'Bayesian: no borrowing'.
+bayes_a0 <- 1
+bayes_b0 <- 1
+# EXNEX of 'Bayesian: EXNEX' (one-way: all baskets exchangeable or not):
+# EX: logit p ~ N(mu, tau^2), mu ~ N(logit p0, mu_sd^2), tau ~ HN(tau_scale);
+# NEX: logit p ~ N(logit nex_p, 1/nex_p + 1/(1 - nex_p)); P(EX) = p_ex.
+bayes_exnex <- list(p_ex = 0.5, mu_sd = 10, tau_scale = 1, nex_p = (p0 + p1) / 2)
 
 # Settings of the eBBB priors.
 # Initial Beta prior (before restriction to (p0, 1]).

@@ -115,7 +115,7 @@ for (nm in names(eng)) for (r in c(0.15, 0.6)) {
 st <- new.env(); sys.source(file.path(root, "setting.R"), envir = st)
 me <- make_engine; environment(me) <- st; md <- make_design; environment(md) <- st
 rec <- st$Recruitment$unbalanced; inn <- !is.na(rec$rate)
-for (m in st$Models) {
+for (m in st$Models[comparator_type(st$Models) == "e-value"]) {
   d <- md(rec, m, "fixed")
   e <- me(m, d$layout, st$Scenario[["strong heterogeneity"]][inn])
   pz <- e$posterior(matrix(0, 1, sum(inn)), matrix(0, 1, sum(inn)), seed = 1)

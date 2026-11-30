@@ -453,3 +453,54 @@ hours. The slowest cell took 72 min. This is within 2 x the pilot prediction.
 **Removed:** the box-plot figures. The combined `results.Rdata`, `summarise_trials()` and the `Figures/` folder stay.
 
 **Tests:** `test_results.R` has 10 tests.
+
+---
+
+## 2026-11-30 (evening) — Frequentist and Bayesian comparators
+
+**Researcher's request.** Compare the e-value methods with:
+* a frequentist method that looks at each cohort at exactly 30 patients;
+* the Bayesian no-borrowing and EXNEX methods, as compared in Zhou and Ji (2021, RoBoT, *Biostatistics* 22:897–912,
+  PMID 32061093).
+
+Also: state the type of every method clearly, and make it easy to remove methods.
+
+**Added methods** (`Models` in `setting.R`, section B). None of them is an e-value method. Each basket is analysed
+once at `n_fixed = 30` patients, using the same patients as the e-value methods (the first 30 from the same seed):
+* `frequentist: binomial test`: one-sided exact binomial test at α. It rejects from 7 of 30 responses; the exact
+  size is 2.6%.
+* `Bayesian: no borrowing`: Beta(1, 1) prior; reject when P(p > p0 | data) > γ.
+* `Bayesian: EXNEX`: one-way EXNEX (Neuenschwander et al. 2016), computed exactly by `engine_oneway()`:
+  * μ ~ N(logit p0, 10²), τ ~ HN(1);
+  * NEX N(logit 0.2, 1/0.2 + 1/0.8), P(EX) = 0.5;
+  * reject when P(p > p0 | data) > γ.
+
+**Threshold γ** (`bayes_threshold = 'calibrate'`).
+* Calibrated under the global null to a type I error per basket of at most α, per recruitment design, before the
+  simulation. It is written to `thresholds.csv`.
+* No borrowing is calibrated exactly: γ = 0.9694, the same decisions as the binomial test.
+* EXNEX uses 10,000 simulated trials: γ ≈ 0.886 (12 baskets) and 0.887 (11 baskets) in the smoke run.
+* Alternative: a fixed number, e.g. 0.95.
+
+**Code.**
+* `additional_functions.R`: `comparator_type()`, `binomial_critical()`, `bayes_summaries()`,
+  `calibrate_threshold()`, `calibrate_beta()`, `simulate_comparator()`, `make_comparator()`.
+* `simulate.R`: calibrates the thresholds and runs the comparator cells.
+* `create_plots.R`:
+  * every label starts with "E-value |", "Frequentist |" or "Bayesian |";
+  * the symbol shape shows the type;
+  * the figure subtitle states how the comparators decide and their γ;
+  * the table has a `type` column;
+  * `models_to_plot` selects methods.
+* The study now has 220 cells (2 × 11 × 10). The comparators appear in both the fixed and the open-ended run.
+
+**Docs.** `docs/borrowing-methods.md` has a new section B and a section on leaving methods out. README and
+`setup.tex`/`setup.pdf` are updated; the set-up is still 3 pages.
+
+**Tests.** `tests/test_comparators.R` has 15 tests:
+* the critical value;
+* calibrated no-borrowing Bayes equals the binomial test;
+* the comparators see the same patients as the e-value methods;
+* the EXNEX posterior and decisions;
+* the calibration;
+* every comparator runs on the unbalanced layout.

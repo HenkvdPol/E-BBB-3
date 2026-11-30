@@ -49,6 +49,31 @@ dir.create(file.path('Result', horizon, 'cells'), showWarnings = FALSE, recursiv
 
 
 ################################################################################
+# Bayesian comparators: posterior and threshold per recruitment design
+################################################################################
+
+# The threshold gamma is calibrated once per recruitment design (the number of baskets
+# differs) under the global null, or taken from bayes_threshold (setting.R).
+Comparators <- list()
+Thresholds <- NULL
+for(r in names(Recruitment)){
+  layout_r <- make_design(Recruitment[[r]], Models[1], horizon)$layout
+  for(m in Models[comparator_type(Models) == 'Bayesian']){
+    seed_cal <- startSeed + 3 * 10^6 + 100 * match(m, Models) + match(r, names(Recruitment))
+    Comparators[[r]][[m]] <- make_comparator(m, layout_r, seed_cal)
+    Thresholds <- rbind(Thresholds, data.frame(recruitment = r, model = m, baskets = nrow(layout_r),
+                                               threshold = Comparators[[r]][[m]]$threshold,
+                                               calibrated = Comparators[[r]][[m]]$calibrated,
+                                               n_calibration = if(Comparators[[r]][[m]]$calibrated) n_calibration else NA))
+  }
+}
+if(!is.null(Thresholds)){
+  write.csv(Thresholds, file.path('Result', horizon, 'thresholds.csv'), row.names = FALSE)
+  print(Thresholds)
+}
+
+
+################################################################################
 # Simulation function
 ################################################################################
 
@@ -56,7 +81,7 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
   # R = number of Monte Carlo repeats (trials, simulated together)
   # recruitment = name of the recruitment design (Recruitment in setting.R)
   # scenario = name of the scenario (Scenario in setting.R)
-  # model = borrowing model (Models in setting.R)
+  # model = method (Models in setting.R): an e-value method or a comparator
   # horizon = 'fixed' or 'open'
   # startSeed = seed for reproducibility
   # id = the simulation number
@@ -66,9 +91,8 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
   # True response rates of the baskets in the trial
   p_true <- Scenario[[scenario]][!is.na(Recruitment[[recruitment]]$rate)]
 
-  # The design and the borrowing model of this cell (the oracle needs the true rates)
+  # The design of this cell
   design <- make_design(Recruitment[[recruitment]], model, horizon)
-  engine <- make_engine(model, design$layout, p_true)
 
   # Seeds. The patient outcomes only depend on the recruitment design and the scenario,
   # so all borrowing models see the same patients. The borrowing model (the two-way
@@ -77,7 +101,16 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id){
     match(recruitment, names(Recruitment))
   seed_fit <- startSeed + 10^6 + 10^4 * id
 
-  Result <- simulate_trials(p_true, design, engine, R, seed = seed_outcome, fit_seed = seed_fit)
+  if(comparator_type(model) == 'e-value'){
+    # E-value method: the borrowing model of this cell (the oracle needs the true rates)
+    engine <- make_engine(model, design$layout, p_true)
+    Result <- simulate_trials(p_true, design, engine, R, seed = seed_outcome, fit_seed = seed_fit)
+  }else{
+    # Comparator: one analysis per basket at n_fixed patients (same patients)
+    comp <- Comparators[[recruitment]][[model]]
+    Result <- simulate_comparator(p_true, design, model, R, n_fixed, p0, alpha, seed = seed_outcome,
+                                  threshold = comp$threshold, post = comp$post)
+  }
 
   # We also add the parameters here to store the information.
   Result$recruitment <- recruitment

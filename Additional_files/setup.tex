@@ -125,6 +125,12 @@ with $\mu\sim N(\logit p_0,2^2)$ on $[-10,6]$, $\sigma_a,\sigma_b\sim\HN(1)$ and
 $\sigma_e\sim\HN(0.5)$; no sum-to-zero constraint. Missing cells are excluded;
 included baskets without outcomes still receive borrowing.
 
+\textbf{Comparators (not e-values).} One analysis per basket at 30 patients: an
+exact binomial test at level $\alpha$ (reject from 7/30), and Bayesian tests
+without borrowing ($\operatorname{Beta}(1,1)$) and with one-way EXNEX (Zhou and
+Ji, 2021) that reject when $\Prob(p>p_0\mid\text{data})>\gamma$, with $\gamma$
+calibrated under the global null only.
+
 \textbf{Computation.} The $\theta$ grid has width $0.05$ on $[-10,6]$, with
 $\logit(p_0)$ at a cell boundary; the e-process sums normalized weights at the
 support points $p_g>p_0$ directly. A Beta prior is put on the grid as its
@@ -134,8 +140,7 @@ its block factors agree with the closed form of eBBB within $3\cdot10^{-4}$
 fitting uses Metropolis-within-Gibbs with a Rao--Blackwellised grid
 distribution (two chains, 500 burn-in and 1,000 retained draws), SD grids,
 interpolation and a coarser reconstruction lattice; its accuracy affects
-borrowing and power, not validity. The earlier one-way EX/NEX models remain in
-the code as options.
+borrowing and power, not validity.
 
 \section*{4. Simulation design already defined in the code}
 \begin{tabularx}{\linewidth}{@{}p{3.3cm}X@{}}
@@ -155,16 +160,15 @@ Eleven response patterns: the four of eBBB (global null, biomarker~1 active,
 interaction: biomarker~1 active except tumour type~4, all active) and tumour
 type~1 active, one active basket, tumour type~1 and biomarker~1 active,
 additive logit effects, diagonal interaction, mixed active/null cells and
-strong heterogeneity. With two recruitment designs and seven priors this gives
-154 study cells. Methods share potential patient outcomes within a run. At each
+strong heterogeneity. With two recruitment designs and seven e-value methods
+plus three comparators this gives 220 study cells. Methods share potential patient outcomes within a run. At each
 analysis new evidence uses the previous frozen prior; all observed counts,
 including stopped baskets, then inform the next prior.
 
-\emph{Differences from eBBB that remain by design:} calendar-time recruitment
-with global analyses (eBBB: one accrual stream of 800 patients, an analysis
-every five outcomes of a basket), $p_0,p_1=0.10,0.30$ (eBBB $0.30,0.50$),
-$n_{\max}=30$ (eBBB 100), Beta priors on the grid rather than in closed form,
-and the two-way model by our grid sampler rather than Stan draws.
+\emph{Differences from eBBB by design:} calendar-time recruitment with global
+analyses (eBBB: one stream of 800 patients), $p_0,p_1=0.10,0.30$ (eBBB
+$0.30,0.50$), $n_{\max}=30$ (eBBB 100), Beta priors on the grid, and the two-way
+model by our sampler rather than Stan.
 
 \emph{Optional open-ended variant} (\texttt{simulate.R open}): no maximum per
 basket; stop at $E\ge20$ or for futility at $E^f\ge1/\beta=5$, where $E^f$
