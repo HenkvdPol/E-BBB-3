@@ -433,3 +433,23 @@ hours. The slowest cell took 72 min. This is within 2 x the pilot prediction.
 * `Additional_files/presentation/E-BBB-3_simulation_results_2026-11-30.pptx`: a short deck with background, the
   methods, scenarios, set-up and results.
 * Tests: `tests/test_results.R` (8 tests). The full suite is 142 PASS.
+
+---
+
+## 2026-11-30 (later) — Back to the previous figures, plus a table of means and SE intervals
+
+**Researcher's verdict.** The per-scenario figures with box plots and tables were too cumbersome.
+
+**What `create_plots.R` makes now**, per recruitment design:
+* **The previous figures:**
+  * `Figures/fig_baskets_<recruitment>`: rejection rate per basket, mean ± 2 SE, every scenario, with null
+    baskets as open symbols;
+  * `Figures/fig_tradeoff_<recruitment>`: mean power against expected total sample size.
+  * Both now use the clearer method names and the corrected null flag of the additive scenario.
+* **New table:** `Tables/table_<recruitment>.csv` and `.tex` (a booktabs longtable). Per scenario and model it gives
+  the type I error per null basket, FWER, power and total sample size, each as mean [mean − 2 SE, mean + 2 SE]
+  over the trials. `z_se` in `create_plots.R` sets the width of the interval.
+
+**Removed:** the box-plot figures. The combined `results.Rdata`, `summarise_trials()` and the `Figures/` folder stay.
+
+**Tests:** `test_results.R` has 10 tests.
