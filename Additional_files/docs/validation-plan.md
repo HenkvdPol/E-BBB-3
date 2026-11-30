@@ -127,7 +127,7 @@ For every full simulation, save:
 - Output checksums and timestamp.
 
 `simulate.R` writes the git SHA, its arguments (horizon, R, start seed, use_cluster) and `sessionInfo()` to
-`Result/<horizon>/session.txt`; every cell's trials are saved in `Result/<horizon>/sim-*.Rdata`.
+`Result/<horizon>/session.txt`; every cell's trials are saved in `Result/<horizon>/cells/sim-*.Rdata` and combined in `Result/<horizon>/results.Rdata`.
 
 Do not commit large `Result/`, `design_banks/` or `checks/output/` directories.
 Do not launch the full simulation without researcher approval.

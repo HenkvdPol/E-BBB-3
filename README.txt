@@ -16,21 +16,30 @@ setting.R               All settings: p0, p1, alpha, beta, n_max, the 4 x 3 grid
                         of eBBB and the two-way EX/NEX) and their parameters, R, seeds.
 simulate.R              Runs the simulation. Every simulation cell (recruitment design x
                         scenario x borrowing model) is one call of genSim(), saved as
-                        Result/<horizon>/sim-<R>-<seed>-<id>.Rdata. When all cells are
-                        there, it writes baskets.csv, platform.csv, timing.csv, the
-                        figures and session.txt to Result/<horizon>/.
-additional_functions.R  All functions used by simulate.R:
+                        Result/<horizon>/cells/sim-<R>-<seed>-<id>.Rdata. When all cells
+                        are there, it combines them into one data frame, Results (one row
+                        per trial and basket), saved as Result/<horizon>/results.Rdata,
+                        and writes baskets.csv, platform.csv, timing.csv and session.txt.
+                        keep_cell_files in setting.R: keep the separate cell files or not.
+create_plots.R          All figures, from Result/<horizon>/results.Rdata, in
+                        Result/<horizon>/Figures/: per scenario and recruitment design a
+                        type I error figure (null baskets) and a power figure (active
+                        baskets), each with box plots of the final e-values per basket and
+                        a table of the number of false rejections (missed baskets) per
+                        trial; per recruitment design a figure of power against sample size.
+additional_functions.R  All functions used by simulate.R and create_plots.R:
                           Part 1  the e-value (priors on (p0, 1], block factor, futility);
                           Part 2  borrowing models: the priors of eBBB (no borrowing,
                                   power, EX/NEX, similarity, oracle) and the two-way
                                   EX/NEX; the earlier one-way EXNEX as an option;
                           Part 3  the simulation of a trial in calendar time;
-                          Part 4  summaries and figures.
+                          Part 4  combining the cells and summaries.
 setup.pdf               Three-page set-up of the study.
 Additional_files/       Everything else:
   framework.tex/.pdf      the method and its proofs (lead document);
   setup.tex               source of setup.pdf;
-  docs/                   design notes: alignment with eBBB, open-ended design,
+  docs/                   design notes: the borrowing methods explained, alignment
+                          with eBBB, timing pilot, open-ended design,
                           two-way model and its validation, known limitations,
                           validation plan, review, entry-time proposal,
                           implementation plan;
@@ -38,6 +47,7 @@ Additional_files/       Everything else:
   validation/             reference calculations (quadrature, JAGS) and the exact
                           open-ended feasibility analysis, with their results;
   slurm/                  sim.slurm and parameters.txt for the cluster;
+  presentation/           short slide deck on the set-up and results;
   legacy/                 the earlier code (design-optimal e-values, Simon, Bayesian
                           comparators), unchanged;
   PROJECT_HISTORY.md      decisions and results over time;
@@ -49,6 +59,7 @@ How to run (from this folder)
 Rscript simulate.R                            test setting: 2 trials per cell (fixed design)
 Rscript simulate.R open 2 20261126 TRUE       test setting of the open-ended design
 Rscript simulate.R fixed 1000 20261126 TRUE   the study (arguments: horizon, R, seed, use_cluster)
+Rscript create_plots.R fixed                  the figures of a run (horizon 'fixed' or 'open')
 
 horizon 'fixed': a basket stops when it is rejected (E >= 1/alpha) or at n_max = 30
                  patients, as in eBBB.
@@ -57,7 +68,12 @@ horizon 'open' : no maximum sample size; a basket stops when it is rejected or w
                  the computation; baskets still recruiting there are reported as 'open'.
 
 On the cluster: mkdir -p logs; sbatch Additional_files/slurm/sim.slurm
-(two array tasks: the fixed and the open-ended design, 1000 trials per cell, 8 cores).
+(two array tasks: the fixed and the open-ended design, 1000 trials per cell, 8 cores;
+each task makes its figures afterwards).
+
+Borrowing models: every model is an e-value test (reject when E >= 1/alpha); the models
+only differ in the prior the e-value bets with. See setting.R and
+Additional_files/docs/borrowing-methods.md.
 The full study has not been run yet: approve the compute first. Timing pilot: about 4.4 (fixed)
 and 5.8 (open) CPU hours at R = 1000, i.e. under 1 h per horizon on 8 cores
 (Additional_files/docs/timing-pilot.md).
