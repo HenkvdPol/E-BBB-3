@@ -1306,6 +1306,197 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
 }
 
 ################################################################################
+################################################################################
+# Comparators: a frequentist and two Bayesian tests at a fixed sample size
+#
+# These are NOT e-value methods. Every basket is analysed once, with exactly n_fix
+# patients (no interim analyses, no early stopping):
+#   'frequentist: binomial test'  one-sided exact binomial test of H0: p <= p0 at level
+#                                 alpha, per basket (no borrowing);
+#   'Bayesian: no borrowing'      posterior P(p > p0 | data) under a Beta(a0, b0) prior,
+#                                 per basket;
+#   'Bayesian: EXNEX'             posterior P(p > p0 | data) under the EXNEX model of
+#                                 Neuenschwander et al. (2016), fitted to all baskets at
+#                                 once, as compared in Zhou and Ji (2021, RoBoT).
+# A Bayesian test rejects when that probability exceeds a threshold gamma. By default
+# gamma is calibrated under the global null (every p = p0) so that the type I error per
+# basket is at most alpha there; that guarantee does not carry over to other scenarios.
+# With a Beta prior and no borrowing, the calibrated test makes the same decisions as
+# the exact binomial test (both reject from the same number of responses).
+################################################################################
+################################################################################
+
+################################################################################
+# Type of a model: e-value, frequentist or Bayesian comparator
+################################################################################
+comparator_type <- function(model){
+  # model = names in Models (setting.R); returns 'e-value', 'frequentist' or 'Bayesian'
+  return(ifelse(grepl("^frequentist", model), "frequentist",
+                ifelse(grepl("^Bayesian", model), "Bayesian", "e-value")))
+}
+
+################################################################################
+# Critical value of the one-sided exact binomial test
+################################################################################
+binomial_critical <- function(n, p0, alpha){
+  # Smallest number of responses c with P(Y >= c | p0) <= alpha, Y ~ Binomial(n, p0)
+  cc <- 0:(n + 1)
+  return(min(cc[pbinom(cc - 1, n, p0, lower.tail = FALSE) <= alpha]))
+}
+
+################################################################################
+# Posterior summaries of the Bayesian comparators
+################################################################################
+bayes_summaries <- function(Y, N, p0, model, a0 = 1, b0 = 1, engine = NULL, chunk = 500){
+  # Y, N = (trials x baskets) responses and patients
+  # model = 'beta' (no borrowing, Beta(a0, b0) prior) or 'exnex' (engine = engine_oneway)
+  # chunk = data states fitted together by the EXNEX engine (memory)
+  # Returns (trials x baskets) matrices: p_above = P(p > p0 | data), post_mean,
+  # ci_lo and ci_hi (90% interval) and pex (posterior probability of EX).
+  if(model == "beta"){
+    a <- a0 + Y
+    b <- b0 + N - Y
+    return(list(p_above = pbeta(p0, a, b, lower.tail = FALSE), post_mean = a / (a + b),
+                ci_lo = qbeta(0.05, a, b), ci_hi = qbeta(0.95, a, b), pex = Y * NA_real_))
+  }
+  grid <- engine$grid
+  S <- nrow(Y)
+  K <- ncol(Y)
+  out <- list(p_above = matrix(NA_real_, S, K), post_mean = matrix(NA_real_, S, K),
+              ci_lo = matrix(NA_real_, S, K), ci_hi = matrix(NA_real_, S, K),
+              pex = matrix(NA_real_, S, K))
+  for(start in seq(1, S, by = chunk)){
+    i <- start:min(S, start + chunk - 1)
+    po <- engine$posterior(Y[i, , drop = FALSE], N[i, , drop = FALSE])
+    for(k in seq_len(K)){
+      lp <- matrix(po$logpost[, k, ], length(i))
+      pr <- exp(lp - row_max(lp))
+      pr <- pr / rowSums(pr)
+      cp <- pr
+      for(g in 2:ncol(cp)){
+        cp[, g] <- cp[, g - 1] + cp[, g]
+      }
+      out$p_above[i, k] <- rowSums(pr[, grid$above, drop = FALSE])
+      out$post_mean[i, k] <- pr %*% grid$p
+      out$ci_lo[i, k] <- grid$p[max.col(cp >= 0.05, "first")]
+      out$ci_hi[i, k] <- grid$p[max.col(cp >= 0.95, "first")]
+    }
+    out$pex[i, ] <- po$pex
+  }
+  return(out)
+}
+
+################################################################################
+# Threshold of a Bayesian comparator, calibrated under the global null
+################################################################################
+calibrate_threshold <- function(p_above, K, n, p0, alpha, n_cal = 10000, seed = 1, chunk = 2000){
+  # p_above = function(Y, N) giving P(p > p0 | data) as a (trials x baskets) matrix
+  # K = number of baskets; n = patients per basket; n_cal = simulated trials
+  # Returns gamma: rejecting when P(p > p0 | data) > gamma rejects at most a share alpha
+  # of the null baskets in n_cal trials under the global null (baskets pooled: they are
+  # exchangeable there).
+  set.seed(seed)
+  v <- NULL
+  for(start in seq(1, n_cal, by = chunk)){
+    m <- min(chunk, n_cal - start + 1)
+    Y <- matrix(rbinom(m * K, n, p0), m, K)
+    v <- c(v, as.vector(p_above(Y, matrix(n, m, K))))
+  }
+  v <- sort(v, decreasing = TRUE)
+  return(v[floor(alpha * length(v)) + 1])
+}
+
+calibrate_beta <- function(n, p0, alpha, a0 = 1, b0 = 1){
+  # Exact calibration for 'Bayesian: no borrowing': P(p > p0 | y) increases with y, so
+  # the threshold is P(p > p0 | c - 1 responses), with c the binomial critical value.
+  cc <- binomial_critical(n, p0, alpha)
+  return(pbeta(p0, a0 + cc - 1, b0 + n - cc + 1, lower.tail = FALSE))
+}
+
+################################################################################
+# Simulate trials with a comparator
+################################################################################
+simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, seed = 1,
+                                threshold = NULL, post = NULL){
+  # p_true = true response rates; design = make_design (layout, rate, entry)
+  # model = a comparator ('frequentist: binomial test', 'Bayesian: ...')
+  # n_sim = number of trials; n_fix = patients per basket; p0, alpha = hypotheses, level
+  # threshold = gamma of a Bayesian comparator; post = function(Y, N) giving its
+  #             posterior summaries (bayes_summaries)
+  # The outcomes are those of simulate_trials with the same seed (its first n_fix
+  # patients of every basket), so all models see the same patients.
+  # Returns the columns of simulate_trials; logE, logEf, prior_mean and rhat are NA.
+  design <- complete_design(design)
+  K <- nrow(design$layout)
+  S <- n_sim
+  set.seed(seed)
+  X <- array(runif(S * K * n_fix) < rep(p_true, each = S), c(S, K, n_fix))
+  Y <- matrix(as.integer(rowSums(X, dims = 2)), S, K)
+  N <- matrix(as.integer(n_fix), S, K)
+
+  # Time of the analysis: the frequentist test of a basket at its n_fix-th patient; the
+  # Bayesian tests (all baskets together) when the last basket has n_fix patients.
+  t_basket <- design$entry + n_fix / design$rate
+
+  type <- comparator_type(model)
+  if(type == "frequentist"){
+    reject <- Y >= binomial_critical(n_fix, p0, alpha)
+    s <- list(p_above = Y * NA_real_, post_mean = Y / N,
+              ci_lo = ifelse(Y == 0, 0, qbeta(0.05, Y, N - Y + 1)),    # 90% Clopper-Pearson
+              ci_hi = ifelse(Y == N, 1, qbeta(0.95, Y + 1, N - Y)), pex = Y * NA_real_)
+    time <- matrix(t_basket, S, K, byrow = TRUE)
+  }else{
+    s <- post(Y, N)
+    reject <- s$p_above > threshold
+    time <- matrix(max(t_basket), S, K)
+  }
+  out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
+                    row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
+                    p_true = rep(p_true, each = S), null = rep(p_true <= p0 + 1e-12, each = S),
+                    reject = as.vector(reject), stopped = FALSE, open = FALSE,
+                    n = as.vector(N), y = as.vector(Y), logE = NA_real_, logEf = NA_real_,
+                    time = as.vector(time), post_mean = as.vector(s$post_mean),
+                    p_above = as.vector(s$p_above), ci_lo = as.vector(s$ci_lo), ci_hi = as.vector(s$ci_hi),
+                    pex = as.vector(s$pex), prior_mean = NA_real_, rhat = NA_real_)
+  out$cover <- out$ci_lo <= out$p_true & out$p_true <= out$ci_hi
+  return(out)
+}
+
+################################################################################
+# Comparator of one recruitment design (from the settings)
+################################################################################
+make_comparator <- function(model, layout, seed){
+  # model = 'Bayesian: no borrowing' or 'Bayesian: EXNEX'; layout = layout of the trial
+  # seed = seed of the calibration
+  # Uses the settings p0, p1, alpha, n_fixed, bayes_threshold, n_calibration, bayes_a0,
+  # bayes_b0 and bayes_exnex. Returns list(post, threshold, calibrated).
+  if(model == "Bayesian: no borrowing"){
+    post <- function(Y, N){
+      return(bayes_summaries(Y, N, p0, "beta", a0 = bayes_a0, b0 = bayes_b0))
+    }
+    calibrate <- function(){
+      return(calibrate_beta(n_fixed, p0, alpha, bayes_a0, bayes_b0))
+    }
+  }
+  if(model == "Bayesian: EXNEX"){
+    engine <- engine_oneway(theta_grid(p0), bayes_exnex$nex_p, n_max = n_fixed, w_ex = bayes_exnex$p_ex,
+                            hyper = oneway_hyper(p0, bayes_exnex$mu_sd, bayes_exnex$tau_scale))
+    post <- function(Y, N){
+      return(bayes_summaries(Y, N, p0, "exnex", engine = engine))
+    }
+    calibrate <- function(){
+      return(calibrate_threshold(function(Y, N){post(Y, N)$p_above}, nrow(layout), n_fixed, p0, alpha,
+                                 n_calibration, seed))
+    }
+  }
+  if(is.numeric(bayes_threshold)){
+    return(list(post = post, threshold = bayes_threshold, calibrated = FALSE))
+  }
+  return(list(post = post, threshold = calibrate(), calibrated = TRUE))
+}
+
+
+################################################################################
 # Design of one simulation cell (from the settings)
 ################################################################################
 make_design <- function(recruitment, model, horizon){
@@ -1497,7 +1688,7 @@ summarise_platform <- function(d, by = c("recruitment", "scenario", "engine")){
     nul <- x[x$null, ]
     alt <- x[!x$null, ]
     if(nrow(nul)){
-      typeI <- tapply(nul$reject, nul$basket, mean)
+      typeI <- tapply(nul$reject, as.character(nul$basket), mean)   # null baskets only (basket may be a factor)
     }else{
       typeI <- NA
     }
