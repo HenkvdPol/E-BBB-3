@@ -1,0 +1,58 @@
+## Saving and combining the results (combine_results, summarise_trials) and create_plots.R.
+p0 <- 0.1; p1 <- 0.3; grid <- theta_grid(p0)
+
+## Two small cells written as simulate.R does (data frame 'Result' per file)
+tmp <- tempfile("results_test_"); dir.create(file.path(tmp, "Result", "test", "cells"), recursive = TRUE)
+lay <- grid_layout(2, 2)
+design <- complete_design(list(layout = lay, n_max = 10, rate = rep(1, 4), entry = rep(0, 4), look_every = 5,
+                               alpha = 0.05, futility = "none"))
+cells <- expand.grid(scenario = c("null", "mixed"), engine = c("no borrowing", "power, equal"), stringsAsFactors = FALSE)
+p_sc <- list(null = rep(p0, 4), mixed = c(p1, p0, p1, p0))
+files <- character(0)
+for (i in seq_len(nrow(cells))) {
+  eng <- if (cells$engine[i] == "no borrowing") engine_ebbb(grid, lay, "no borrowing") else engine_ebbb(grid, lay, "power", w_row = 0.5, w_col = 0.5)
+  Result <- simulate_trials(p_sc[[cells$scenario[i]]], design, eng, n_sim = 6, seed = 10 + match(cells$scenario[i], names(p_sc)))
+  Result$recruitment <- "balanced"; Result$scenario <- cells$scenario[i]; Result$engine <- cells$engine[i]
+  Result$horizon <- "test"; Result$Simulation <- i; Result$seconds <- 0
+  files[i] <- file.path(tmp, "Result", "test", "cells", sprintf("sim-6-1-%d.Rdata", i))
+  save(Result, file = files[i])
+}
+
+d <- combine_results(files, c("null", "mixed"), c("no borrowing", "power, equal"))
+check("combine_results: all rows of all cells", nrow(d) == 4 * 6 * 4)
+check("combine_results: text columns are factors in the order of the settings",
+      is.factor(d$scenario) && identical(levels(d$scenario), c("null", "mixed")) &&
+      identical(levels(d$engine), c("no borrowing", "power, equal")) && is.factor(d$basket))
+
+tr <- summarise_trials(d)
+check("summarise_trials: one row per cell and trial", nrow(tr) == 4 * 6)
+pl <- summarise_platform(d)
+m <- merge(aggregate(cbind(fwer = false_rej > 0, N = N) ~ recruitment + scenario + engine, tr, mean), pl,
+           by = c("recruitment", "scenario", "engine"))
+check("summarise_trials agrees with summarise_platform (FWER, mean sample size)",
+      isTRUE(all.equal(m$fwer, m$FWER)) && isTRUE(all.equal(m$N, m$N_mean)))
+check("summarise_trials: rejections + missed = active baskets",
+      all(tr$true_rej + tr$missed == tr$n_active) && all(tr$n_null + tr$n_active == 4))
+x <- d[d$scenario == "mixed" & d$engine == "power, equal" & d$trial == 3, ]
+y <- tr[tr$scenario == "mixed" & tr$engine == "power, equal" & tr$trial == 3, ]
+check("summarise_trials: counts of one trial by hand",
+      y$false_rej == sum(x$reject & x$null) && y$true_rej == sum(x$reject & !x$null) && y$N == sum(x$n) &&
+      y$duration == max(x$time))
+
+## create_plots.R end to end on the two cells (needs ggplot2)
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  for (f in c("setting.R", "additional_functions.R", "create_plots.R")) file.copy(file.path(root, f), tmp)
+  # settings of the small test: scenario and model names of the two cells
+  cat("\nScenario <- list('null' = rep(p0, 4), 'mixed' = c(p1, p0, p1, p0))\nModels <- c('no borrowing', 'power, equal')\n",
+      file = file.path(tmp, "setting.R"), append = TRUE)
+  owd <- setwd(tmp); status <- system2(file.path(R.home("bin"), "Rscript"), c("create_plots.R", "test"), stdout = FALSE, stderr = FALSE); setwd(owd)
+  figs <- list.files(file.path(tmp, "Result", "test", "Figures"))
+  want <- c("typeI_balanced_01-null", "typeI_balanced_02-mixed", "power_balanced_02-mixed", "tradeoff_balanced")
+  check("create_plots.R: type I, power and trade-off figures (.png and .pdf); no power figure without active baskets",
+        status == 0 && all(paste0(rep(want, each = 2), c(".png", ".pdf")) %in% figs) &&
+        !any(grepl("power_balanced_01", figs)), paste(length(figs), "files"))
+  check("create_plots.R: combined results saved (results.Rdata)", file.exists(file.path(tmp, "Result", "test", "results.Rdata")))
+} else {
+  skip("create_plots.R end to end", "ggplot2 not installed")
+}
+unlink(tmp, recursive = TRUE)
