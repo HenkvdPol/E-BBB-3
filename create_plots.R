@@ -8,12 +8,13 @@
 #                                             cells are not yet combined and the folder
 #                                             holds cells of more than one run)
 # Reads Result/<horizon>/results.Rdata (made by simulate.R; otherwise the files of the
-# separate cells are combined first) and saves the figures in Result/<horizon>/Figures/:
-#   typeI_<recruitment>_<nn>-<scenario>   null baskets of scenario nn (type I error)
-#   power_<recruitment>_<nn>-<scenario>   active baskets of scenario nn (power)
-#   tradeoff_<recruitment>                power against the total sample size
-# Each figure as .png and .pdf. A scenario without null baskets has no type I figure,
-# and one without active baskets has no power figure.
+# separate cells are combined first) and saves, per recruitment design:
+#   Figures/fig_baskets_<recruitment>   rejection rate per basket (mean +/- 2 SE), all scenarios
+#   Figures/fig_tradeoff_<recruitment>  mean power against expected total sample size
+#   Tables/table_<recruitment>          per scenario and model: mean type I error per null basket,
+#                                       FWER, mean power and total sample size, each with its
+#                                       standard-error interval (mean +/- z_se SE); .csv and .tex
+# The figures as .png and .pdf.
 
 source('setting.R')
 
@@ -52,6 +53,7 @@ if(file.exists(file.path(folder, 'results.Rdata'))){
   save(Results, file = file.path(folder, 'results.Rdata'))
 }
 dir.create(file.path(folder, 'Figures'), showWarnings = FALSE, recursive = TRUE)
+dir.create(file.path(folder, 'Tables'), showWarnings = FALSE, recursive = TRUE)
 
 # Null basket: p <= p0. Runs before 2026-11-30 marked basket (1,1) of the additive
 # scenario (p = p0 up to rounding, 1e-17 above) as active; this corrects it.
@@ -62,7 +64,6 @@ Results$null <- Results$p_true <= p0 + 1e-12
 # Necessary Libraries
 ################################################################################
 library(ggplot2)
-library(grid)
 
 
 ################################################################################
@@ -73,8 +74,6 @@ library(grid)
 model_colours <- c('no borrowing' = '#000000', 'power, equal' = '#E69F00', 'power, column' = '#56B4E9',
                    'EX/NEX' = '#009E73', 'similarity' = '#CC79A7', 'two-way EX/NEX' = '#D55E00',
                    'oracle' = '#999999')
-model_shapes <- c('no borrowing' = 16, 'power, equal' = 17, 'power, column' = 15, 'EX/NEX' = 18,
-                  'similarity' = 4, 'two-way EX/NEX' = 8, 'oracle' = 1)
 
 # Names in the figures: what the prior of the e-value borrows from (setting.R).
 model_labels <- c('no borrowing'   = 'No borrowing',
@@ -91,192 +90,150 @@ models_in <- intersect(Models, levels(droplevels(Results$engine)))
 # Pre-processing
 ################################################################################
 
+# Interval in the figures and tables: mean +/- z_se standard errors (2: about 95%).
+z_se <- 2
+
 # One row per trial: false rejections, missed active baskets, total sample size.
 Trials <- summarise_trials(Results)
 
-# Final e-value per trial and basket (log10 scale). A basket is rejected exactly when
-# this reaches log10(1/alpha), as the e-process stops at rejection.
-Results$log10E <- Results$logE / log(10)
-threshold <- log10(1 / alpha)
-y_limits <- c(-2, 3.6)   # axis of the box plots (cut); the boxes use all values
+# Rejection rate per basket and its standard error (binomial, over the trials).
+Baskets <- aggregate(reject ~ recruitment + scenario + engine + basket + null + p_true, Results, mean)
+Baskets$trials <- aggregate(reject ~ recruitment + scenario + engine + basket + null + p_true, Results, length)$reject
+Baskets$reject_se <- sqrt(Baskets$reject * (1 - Baskets$reject) / Baskets$trials)
 
-# File names: number and name of the scenario
-scenario_file <- function(s){
-  return(sprintf('%02d-%s', match(s, names(Scenario)), gsub('[^a-z0-9]+', '-', tolower(s))))
+# Mean and standard error of a per-trial quantity
+mean_se <- function(x){
+  x <- x[is.finite(x)]
+  return(c(mean = mean(x), se = sd(x) / sqrt(length(x))))
 }
 
-# Saving a figure of one or two panels (above each other) as .png and .pdf
-save_figure <- function(plots, file, width, height, heights = c(2, 1)){
-  # plots = list of one or two ggplots; file = path without extension
-  for(type in c('png', 'pdf')){
-    if(type == 'png'){
-      png(paste0(file, '.png'), width = width, height = height, units = 'in', res = 150,
-          type = if(capabilities('cairo')) 'cairo' else getOption('bitmapType'))
-    }else{
-      pdf(paste0(file, '.pdf'), width = width, height = height)
-    }
-    grid.newpage()
-    pushViewport(viewport(layout = grid.layout(length(plots), 1, heights = unit(heights[seq_along(plots)], 'null'))))
-    for(i in seq_along(plots)){
-      print(plots[[i]], vp = viewport(layout.pos.row = i, layout.pos.col = 1))
-    }
-    dev.off()
-  }
+# Per scenario and model: means and standard errors over the trials
+summary_cell <- function(x){
+  ti <- if(x$n_null[1] > 0) mean_se(x$false_rej / x$n_null) else c(NA, NA)
+  fw <- if(x$n_null[1] > 0) mean_se(x$false_rej > 0) else c(NA, NA)
+  pw <- if(x$n_active[1] > 0) mean_se(x$true_rej / x$n_active) else c(NA, NA)
+  nn <- mean_se(x$N)
+  return(data.frame(recruitment = x$recruitment[1], scenario = x$scenario[1], engine = x$engine[1],
+                    trials = nrow(x),
+                    typeI = ti[[1]], typeI_se = ti[[2]], FWER = fw[[1]], FWER_se = fw[[2]],
+                    power = pw[[1]], power_se = pw[[2]], N = nn[[1]], N_se = nn[[2]]))
 }
-
-theme_study <- theme_bw(base_size = 11) +
-  theme(legend.position = 'top', panel.grid.minor = element_blank(),
-        panel.grid.major.x = element_blank(), strip.background = element_rect(fill = 'grey95'),
-        plot.title = element_text(face = 'bold'))
-
-
-################################################################################
-# Figure: final e-values per basket (box plots over the trials)
-################################################################################
-
-figure_evalues <- function(recruitment, scenario, null){
-  # recruitment, scenario = names in setting.R; null = TRUE (type I error) or FALSE (power)
-  d <- Results[Results$recruitment == recruitment & Results$scenario == scenario & Results$null == null, ]
-  d <- droplevels(d)
-  # Basket with its true response rate
-  lab <- unique(d[, c('basket', 'p_true')])
-  lab <- lab[order(lab$basket), ]
-  d$basket_lab <- factor(d$basket, levels = lab$basket,
-                         labels = sprintf('%s\np = %.2f', lab$basket, lab$p_true))
-  d$model <- factor(d$engine, levels = models_in)
-
-  # Rejection rate per basket and model (share above the dashed line), printed at the top
-  rate <- aggregate(reject ~ basket_lab + model, d, mean)
-  rate$label <- sprintf('%.1f', 100 * rate$reject)
-  what <- if(null) 'false rejections' else 'rejections'
-
-  p <- ggplot(d, aes(x = basket_lab, y = log10E, fill = model)) +
-    geom_hline(yintercept = threshold, linetype = 'dashed', colour = 'grey30') +
-    geom_boxplot(position = position_dodge(width = 0.85), width = 0.75, linewidth = 0.3,
-                 outlier.size = 0.4, outlier.alpha = 0.35, outlier.stroke = 0) +
-    geom_text(data = rate, aes(x = basket_lab, y = y_limits[2], label = label, group = model),
-              position = position_dodge(width = 0.85), angle = 90, hjust = 1, size = 2.5,
-              colour = 'grey20', inherit.aes = FALSE) +
-    scale_fill_manual(values = model_colours, labels = model_labels, name = NULL, drop = TRUE) +
-    coord_cartesian(ylim = y_limits) +
-    guides(fill = guide_legend(nrow = 2)) +
-    labs(x = NULL, y = 'final e-value (log10)',
-         title = sprintf('%s: %s (%s recruitment, %s design)',
-                         if(null) 'Type I error' else 'Power', scenario, recruitment, horizon),
-         subtitle = sprintf(paste('%s baskets; box plots over %d trials. Dashed line: E = 1/alpha = %g;',
-                                  'points above it are %s. Numbers at the top: %% of trials with a rejection.'),
-                            if(null) 'Null (p <= p0)' else 'Active (p > p0)',
-                            length(unique(d$trial)), 1 / alpha, what)) +
-    theme_study
-  return(list(plot = p, rate = rate))
-}
+g <- interaction(Trials$recruitment, Trials$scenario, Trials$engine, drop = TRUE, lex.order = TRUE)
+Summary <- do.call(rbind, lapply(split(Trials, g), summary_cell))
+rownames(Summary) <- NULL
+Summary$scenario <- factor(Summary$scenario, levels = names(Scenario))
+Summary$engine <- factor(Summary$engine, levels = models_in)
+Summary <- Summary[order(Summary$recruitment, Summary$scenario, Summary$engine), ]
 
 
 ################################################################################
-# Table figure: number of false rejections (or missed active baskets) per trial
+# Figure: rejection rate per basket
 ################################################################################
 
-figure_counts <- function(recruitment, scenario, null){
-  # recruitment, scenario = names in setting.R
-  # null = TRUE: false rejections per trial; FALSE: active baskets not rejected per trial
-  # A table (as a figure): % of trials with 0, 1, 2, 3 or more, the share with at least
-  # one (FWER for null baskets) and the mean number per trial.
-  tr <- Trials[Trials$recruitment == recruitment & Trials$scenario == scenario, ]
-  k <- if(null) tr$false_rej else tr$missed
-  model <- factor(tr$engine, levels = models_in)
-  cat_k <- factor(pmin(k, 3), levels = 0:3, labels = c('0', '1', '2', '3 or more'))
-  tab <- as.data.frame(prop.table(table(model = model, column = cat_k), 1))
-  tab$value <- 100 * tab$Freq
-  tab$label <- sprintf('%.1f%%', tab$value)
-  any_k <- data.frame(model = levels(model), column = if(null) 'at least 1 (FWER)' else 'at least 1',
-                      value = 100 * as.vector(tapply(k > 0, model, mean)))
-  any_k$label <- sprintf('%.1f%%', any_k$value)
-  mean_k <- data.frame(model = levels(model), column = 'mean number',
-                       value = as.vector(tapply(k, model, mean)))
-  mean_k$label <- sprintf('%.3f', mean_k$value)
-  tab <- rbind(tab[, c('model', 'column', 'value', 'label')], any_k, mean_k)
-  tab$column <- factor(tab$column, levels = unique(tab$column))
-  tab$model <- factor(tab$model, levels = rev(models_in))
-  # Shade relative to the largest value in the column
-  tab$shade <- ave(tab$value, tab$column, FUN = function(v){if(max(v) > 0) v / max(v) else v})
-
-  p <- ggplot(tab, aes(x = column, y = model)) +
-    geom_tile(aes(alpha = shade), fill = '#3C5488', colour = 'white') +
-    geom_text(aes(label = label), size = 3.2) +
-    geom_point(aes(x = 0.35, colour = model), shape = 15, size = 3.5) +
-    scale_alpha_continuous(range = c(0.03, 0.35), guide = 'none') +
-    scale_colour_manual(values = model_colours, guide = 'none') +
-    scale_y_discrete(labels = model_labels) +
-    scale_x_discrete(position = 'top', expand = expansion(add = c(0.75, 0.5))) +
-    labs(x = NULL, y = NULL,
-         title = if(null) 'Number of false rejections per trial (% of trials)'
-                 else 'Number of active baskets not rejected per trial (% of trials)') +
-    theme_minimal(base_size = 11) +
-    theme(panel.grid = element_blank(), plot.title = element_text(face = 'bold'),
-          axis.text.x.top = element_text(face = 'bold'))
+figure_baskets <- function(recruitment){
+  # recruitment = name in setting.R
+  # Null baskets (open symbols) against alpha, active baskets (filled symbols): power.
+  # Bars: mean +/- z_se standard errors.
+  b <- Baskets[Baskets$recruitment == recruitment, ]
+  b$type <- ifelse(b$null, 'null basket (type I error)', 'active basket (power)')
+  b$engine <- factor(b$engine, levels = models_in)
+  p <- ggplot(b, aes(basket, reject, colour = engine, shape = type)) +
+    geom_hline(yintercept = alpha, linetype = 'dashed', colour = 'grey40') +
+    geom_linerange(aes(ymin = pmax(reject - z_se * reject_se, 0), ymax = pmin(reject + z_se * reject_se, 1)),
+                   position = position_dodge(width = 0.75), linewidth = 0.4) +
+    geom_point(position = position_dodge(width = 0.75), size = 1.6) +
+    scale_shape_manual(values = c('null basket (type I error)' = 1, 'active basket (power)' = 16)) +
+    scale_colour_manual(values = model_colours, labels = model_labels) +
+    facet_wrap(~ scenario, ncol = 2) +
+    labs(x = 'basket (tumour type - biomarker group)', y = 'rejection rate', colour = 'borrowing', shape = NULL,
+         title = sprintf('Rejection per basket (%s recruitment, %s design); dashed line: alpha per basket',
+                         recruitment, horizon)) +
+    theme_bw(base_size = 10) +
+    theme(legend.position = 'bottom', legend.box = 'vertical',
+          axis.text.x = element_text(angle = 45, hjust = 1))
   return(p)
 }
 
 
 ################################################################################
-# Figure: power against total sample size, per scenario
+# Figure: power against expected total sample size
 ################################################################################
 
 figure_tradeoff <- function(recruitment){
-  # recruitment = name in setting.R
-  tr <- Trials[Trials$recruitment == recruitment & Trials$n_active > 0, ]
-  g <- interaction(tr$scenario, tr$engine, drop = TRUE, lex.order = TRUE)
-  one <- function(x){
-    pw <- sum(x$true_rej) / sum(x$n_active)
-    q <- quantile(x$N, c(0.1, 0.25, 0.75, 0.9))
-    data.frame(scenario = x$scenario[1], model = x$engine[1], power = pw,
-               power_se = sqrt(pw * (1 - pw) / sum(x$n_active)),
-               N_mean = mean(x$N), N10 = q[[1]], N25 = q[[2]], N75 = q[[3]], N90 = q[[4]])
-  }
-  s <- do.call(rbind, lapply(split(tr, g), one))
-  s$model <- factor(s$model, levels = models_in)
-  s$scenario <- factor(s$scenario, levels = names(Scenario))
-  s <- droplevels(s)
-
-  p <- ggplot(s, aes(y = power, colour = model, shape = model)) +
-    geom_segment(aes(x = N10, xend = N90, yend = power), linewidth = 0.3, alpha = 0.6) +
-    geom_segment(aes(x = N25, xend = N75, yend = power), linewidth = 1.3, alpha = 0.6) +
-    geom_errorbar(aes(x = N_mean, ymin = power - 2 * power_se, ymax = power + 2 * power_se),
-                  width = 0, linewidth = 0.4) +
-    geom_point(aes(x = N_mean), size = 2.4, stroke = 0.8) +
-    facet_wrap(~ scenario, ncol = 3, scales = 'free') +
-    scale_colour_manual(values = model_colours, labels = model_labels, name = NULL) +
-    scale_shape_manual(values = model_shapes, labels = model_labels, name = NULL) +
-    guides(colour = guide_legend(nrow = 2), shape = guide_legend(nrow = 2)) +
-    labs(x = 'total sample size of the trial', y = 'power (share of active baskets rejected)',
-         title = sprintf('Power against sample size (%s recruitment, %s design)', recruitment, horizon),
-         subtitle = paste('Point: mean sample size; thick bar: 25-75% and thin bar: 10-90% of the trials;',
-                          'vertical bar: power +/- 2 SE. Axes differ per scenario.')) +
-    theme_study +
-    theme(panel.grid.major.x = element_line(colour = 'grey92'))
+  # recruitment = name in setting.R; one panel per scenario with active baskets
+  pl <- Summary[Summary$recruitment == recruitment & !is.na(Summary$power), ]
+  pl <- droplevels(pl)
+  p <- ggplot(pl, aes(N, power, colour = engine)) +
+    geom_point(size = 2.5) +
+    scale_colour_manual(values = model_colours, labels = model_labels) +
+    facet_wrap(~ scenario, ncol = 3, scales = 'free_x') +
+    labs(x = 'expected total sample size', y = 'mean power over active baskets', colour = 'borrowing',
+         title = sprintf('Power against sample size (%s recruitment, %s design)', recruitment, horizon)) +
+    theme_bw(base_size = 10) +
+    theme(legend.position = 'bottom')
   return(p)
 }
 
 
 ################################################################################
-# Create all figures
+# Table: means and standard-error intervals per scenario and model
+################################################################################
+
+table_summary <- function(recruitment){
+  # recruitment = name in setting.R
+  # Returns the table with numbers (for .csv) and writes nothing.
+  x <- Summary[Summary$recruitment == recruitment, ]
+  lo <- function(m, se){m - z_se * se}
+  hi <- function(m, se){m + z_se * se}
+  out <- data.frame(scenario = x$scenario, model = model_labels[as.character(x$engine)], trials = x$trials,
+                    typeI_pct = 100 * x$typeI, typeI_lo = 100 * lo(x$typeI, x$typeI_se), typeI_hi = 100 * hi(x$typeI, x$typeI_se),
+                    FWER_pct = 100 * x$FWER, FWER_lo = 100 * lo(x$FWER, x$FWER_se), FWER_hi = 100 * hi(x$FWER, x$FWER_se),
+                    power_pct = 100 * x$power, power_lo = 100 * lo(x$power, x$power_se), power_hi = 100 * hi(x$power, x$power_se),
+                    N = x$N, N_lo = lo(x$N, x$N_se), N_hi = hi(x$N, x$N_se))
+  rownames(out) <- NULL
+  return(out)
+}
+
+write_tex <- function(tab, file, recruitment){
+  # tab = table_summary output; file = path of the .tex file
+  # A longtable (breaks over pages); needs \\usepackage{booktabs, longtable}.
+  cell <- function(m, l, h, d){
+    ifelse(is.na(m), '--', sprintf(paste0('%.', d, 'f [%.', d, 'f, %.', d, 'f]'), m, l, h))
+  }
+  rows <- character(0)
+  for(i in seq_len(nrow(tab))){
+    first <- i == 1 || tab$scenario[i] != tab$scenario[i - 1]
+    if(first && i > 1){
+      rows <- c(rows, '\\midrule')
+    }
+    line <- paste(if(first) as.character(tab$scenario[i]) else '', tab$model[i],
+                  cell(tab$typeI_pct[i], tab$typeI_lo[i], tab$typeI_hi[i], 2),
+                  cell(tab$FWER_pct[i], tab$FWER_lo[i], tab$FWER_hi[i], 1),
+                  cell(tab$power_pct[i], tab$power_lo[i], tab$power_hi[i], 1),
+                  cell(tab$N[i], tab$N_lo[i], tab$N_hi[i], 0), sep = ' & ')
+    rows <- c(rows, paste0(line, ' \\\\'))
+  }
+  writeLines(c(sprintf('%% %s recruitment, %s design: mean [mean - %g SE, mean + %g SE] over %d trials per cell',
+                       recruitment, horizon, z_se, z_se, max(tab$trials)),
+               '% Needs \\usepackage{booktabs, longtable}',
+               '\\begin{longtable}{llllll}', '\\toprule',
+               'Scenario & Model & Type I error per null basket (\\%) & FWER (\\%) & Power (\\%) & Total sample size \\\\',
+               '\\midrule', '\\endhead', '\\bottomrule', '\\endfoot',
+               rows, '\\end{longtable}'), file)
+}
+
+
+################################################################################
+# Create all figures and tables
 ################################################################################
 
 for(r in levels(droplevels(Results$recruitment))){
-  for(s in levels(droplevels(Results$scenario))){
-    in_cell <- Results$recruitment == r & Results$scenario == s & Results$trial == 1 &
-      Results$engine == models_in[1]
-    if(any(Results$null[in_cell])){
-      a <- figure_evalues(r, s, null = TRUE)
-      save_figure(list(a$plot, figure_counts(r, s, null = TRUE)),
-                  file.path(folder, 'Figures', paste0('typeI_', r, '_', scenario_file(s))), 12, 9.5, c(2.2, 1))
-    }
-    if(any(!Results$null[in_cell])){
-      a <- figure_evalues(r, s, null = FALSE)
-      save_figure(list(a$plot, figure_counts(r, s, null = FALSE)),
-                  file.path(folder, 'Figures', paste0('power_', r, '_', scenario_file(s))), 12, 9.5, c(2.2, 1))
-    }
-  }
-  save_figure(list(figure_tradeoff(r)), file.path(folder, 'Figures', paste0('tradeoff_', r)), 12, 10)
+  ggsave(file.path(folder, 'Figures', paste0('fig_baskets_', r, '.pdf')), figure_baskets(r), width = 11, height = 14)
+  ggsave(file.path(folder, 'Figures', paste0('fig_baskets_', r, '.png')), figure_baskets(r), width = 11, height = 14, dpi = 150)
+  ggsave(file.path(folder, 'Figures', paste0('fig_tradeoff_', r, '.pdf')), figure_tradeoff(r), width = 11, height = 8)
+  ggsave(file.path(folder, 'Figures', paste0('fig_tradeoff_', r, '.png')), figure_tradeoff(r), width = 11, height = 8, dpi = 150)
+  tab <- table_summary(r)
+  write.csv(tab, file.path(folder, 'Tables', paste0('table_', r, '.csv')), row.names = FALSE)
+  write_tex(tab, file.path(folder, 'Tables', paste0('table_', r, '.tex')), r)
 }
-cat('\n Figures in', file.path(folder, 'Figures'), '\n')
+cat('\n Figures in', file.path(folder, 'Figures'), 'and tables in', file.path(folder, 'Tables'), '\n')

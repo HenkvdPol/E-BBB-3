@@ -21,12 +21,13 @@ simulate.R              Runs the simulation. Every simulation cell (recruitment 
                         per trial and basket), saved as Result/<horizon>/results.Rdata,
                         and writes baskets.csv, platform.csv, timing.csv and session.txt.
                         keep_cell_files in setting.R: keep the separate cell files or not.
-create_plots.R          All figures, from Result/<horizon>/results.Rdata, in
-                        Result/<horizon>/Figures/: per scenario and recruitment design a
-                        type I error figure (null baskets) and a power figure (active
-                        baskets), each with box plots of the final e-values per basket and
-                        a table of the number of false rejections (missed baskets) per
-                        trial; per recruitment design a figure of power against sample size.
+create_plots.R          Figures and tables, from Result/<horizon>/results.Rdata. Per
+                        recruitment design: Figures/fig_baskets_<recruitment> (rejection
+                        rate per basket, mean +/- 2 SE, all scenarios),
+                        Figures/fig_tradeoff_<recruitment> (mean power against expected
+                        total sample size) and Tables/table_<recruitment>.csv/.tex (per
+                        scenario and model: type I error per null basket, FWER, power and
+                        total sample size, each as mean [mean - 2 SE, mean + 2 SE]).
 additional_functions.R  All functions used by simulate.R and create_plots.R:
                           Part 1  the e-value (priors on (p0, 1], block factor, futility);
                           Part 2  borrowing models: the priors of eBBB (no borrowing,
