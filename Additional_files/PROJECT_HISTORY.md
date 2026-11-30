@@ -375,3 +375,61 @@ locally for comparison; it is not copied into this repository, and the eBBB repo
   time per horizon; 2 x is a safe upper bound.
 * **Precision.** At R = 1000 the Monte Carlo SE is 0.0069 at r = 0.05 and at most 0.016.
 * **Not interpreted.** The pilot's rejection rates are not used. Details: `docs/timing-pilot.md`.
+
+---
+
+## 2026-11-30 — Results stored as one data frame, create_plots.R, figures per scenario, first deck
+
+**Researcher's run.** The open-ended design, R = 2000, start seed 2026, on the cluster: 154 cells and about 20 CPU
+hours. The slowest cell took 72 min. This is within 2 x the pilot prediction.
+
+**Storage.**
+* `simulate.R` saves every cell in `Result/<horizon>/cells/`.
+* At the end it combines all cells into one data frame `Results`, saved as `Result/<horizon>/results.Rdata`: one row
+  per trial and basket, text columns as factors. For R = 2000 this is 3.5 million rows, about 90 MB on disk.
+* New in `setting.R`: `keep_cell_files` (TRUE keeps the separate cell files).
+* New functions: `combine_results()` and `summarise_trials()`, one row per trial.
+
+**Figures.**
+* `create_plots.R` is new and holds the figures that used to be in Part 4 of `additional_functions.R`. Run it as
+  `Rscript create_plots.R <horizon>`. It also reads older runs whose cell files are directly in `Result/<horizon>/`.
+* Output folder: `Result/<horizon>/Figures/`.
+* Per scenario and recruitment design there are two figures:
+  * a **type I error figure** for the null baskets;
+  * a **power figure** for the active baskets.
+* Each of these has two parts:
+  * box plots of the final e-value per basket and method, with the threshold E = 20 and the % rejected per box;
+  * a table of the number of false rejections (or missed active baskets) per trial: 0, 1, 2, 3+, at least 1
+    (FWER) and the mean.
+* Per recruitment design there is one **trade-off figure**: power against total sample size, with the spread over
+  trials.
+* That gives 42 figures (.png and .pdf) per design. There is no power figure for the global null and no type I
+  figure for "all active".
+* The figures show the methods by what they borrow from ("Power prior: biomarker group" and so on);
+  `docs/borrowing-methods.md` explains them.
+* `sim.slurm` now makes the figures after the run.
+
+**Bug fixed.**
+* **Cause.** In "additive tumour + biomarker", basket (1,1) has p = p0, but plogis(qlogis(p0)) = p0 + 1.4e-17, so
+  the basket was marked active.
+* **Effect on the researcher's run.**
+  * The basket counted towards power instead of type I error. The summaries in the run's `platform.csv` and
+    `baskets.csv` are wrong for that scenario.
+  * The trials themselves are unaffected: the e-value does not use the label.
+  * Exception: the oracle bet on p0 for that basket instead of on p1, so it could not reject it.
+* **Fix.**
+  * The scenario is rounded, and the null flag and the oracle use a 1e-12 tolerance.
+  * `create_plots.R` recomputes the null flag, so the figures of the existing run are right.
+
+**Results of the open-ended run** (corrected; details in the deck):
+* Per-basket type I error is at most 3.7% (all methods).
+* FWER in the global null is 10–23%.
+* Borrowing gains +0.7 to +2.7 points of power over no borrowing, at +2% to +15% in total sample size.
+* The oracle needs 4% (balanced) and 13% (unbalanced) fewer patients.
+* Two-way EX/NEX has the highest power of the six methods in 8 of 10 scenarios (balanced) and the lowest FWER in
+  the balanced design.
+
+**Other.**
+* `Additional_files/presentation/E-BBB-3_simulation_results_2026-11-30.pptx`: a short deck with background, the
+  methods, scenarios, set-up and results.
+* Tests: `tests/test_results.R` (8 tests). The full suite is 142 PASS.

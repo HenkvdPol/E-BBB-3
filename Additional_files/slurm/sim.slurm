@@ -29,3 +29,6 @@ echo "Parameters:    $PARAMS"
 echo "========================================="
 
 Rscript simulate.R $PARAMS
+
+# Figures of this run (horizon = first parameter) in Result/<horizon>/Figures/
+Rscript create_plots.R $(echo $PARAMS | cut -d' ' -f1)

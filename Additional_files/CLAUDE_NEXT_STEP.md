@@ -109,3 +109,15 @@ no maximum sample size, anytime-valid e-value futility, `docs/open-ended-design.
 * Prediction for the full study at R = 1000: under 1 h wall time per horizon on 8 cores (4.4 and 5.8 CPU hours).
 * Next: the researcher chooses R (1000 or 2000) and approves the cluster run (`sbatch
   Additional_files/slurm/sim.slurm`).
+
+---
+
+**2026-11-30.**
+* Results are one data frame (`Result/<horizon>/results.Rdata`), and `create_plots.R` makes the figures.
+* The researcher ran the open-ended design (R = 2000, seed 2026). The fixed design is not yet reported.
+* Open:
+  * the fixed-design run;
+  * why borrowing slows futility stops (option: borrow only for the efficacy bet);
+  * a Bayesian decision-rule comparator;
+  * hyperprior sensitivity.
+* The storage and the figures already scale with more models and scenarios.
