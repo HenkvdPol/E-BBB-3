@@ -31,6 +31,8 @@ m <- merge(aggregate(cbind(fwer = false_rej > 0, N = N) ~ recruitment + scenario
            by = c("recruitment", "scenario", "engine"))
 check("summarise_trials agrees with summarise_platform (FWER, mean sample size)",
       isTRUE(all.equal(m$fwer, m$FWER)) && isTRUE(all.equal(m$N, m$N_mean)))
+check("summarise_platform: per-basket type I error with factor baskets (only the null baskets)",
+      all(!is.na(pl$typeI_basket_max[pl$scenario == "mixed"])))
 check("summarise_trials: rejections + missed = active baskets",
       all(tr$true_rej + tr$missed == tr$n_active) && all(tr$n_null + tr$n_active == 4))
 x <- d[d$scenario == "mixed" & d$engine == "power, equal" & d$trial == 3, ]
@@ -55,11 +57,12 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
   if (file.exists(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))) {
     tb <- read.csv(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))
     x <- tr[tr$scenario == "mixed" & tr$engine == "power, equal", ]
-    row <- tb[tb$scenario == "mixed" & tb$model == "Power prior: tumour type + biomarker", ]
+    row <- tb[tb$scenario == "mixed" & tb$model == "E-value | Power prior: tumour type + biomarker", ]
     pw <- x$true_rej / x$n_active
     check("table: mean power and its interval (mean +/- 2 SE over the trials)",
           isTRUE(all.equal(row$power_pct, 100 * mean(pw))) &&
-            isTRUE(all.equal(row$power_hi - row$power_pct, 100 * 2 * sd(pw) / sqrt(length(pw)))) &&
+            isTRUE(all.equal(row$power_hi, min(100, 100 * (mean(pw) + 2 * sd(pw) / sqrt(length(pw)))))) &&
+            row$type == "e-value" &&
             isTRUE(all.equal(row$N, mean(x$N))))
     check("table: no power for a scenario without active baskets", all(is.na(tb$power_pct[tb$scenario == "null"])))
   }

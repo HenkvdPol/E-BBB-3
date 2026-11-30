@@ -121,3 +121,12 @@ no maximum sample size, anytime-valid e-value futility, `docs/open-ended-design.
   * a Bayesian decision-rule comparator;
   * hyperprior sensitivity.
 * The storage and the figures already scale with more models and scenarios.
+
+---
+
+**2026-11-30 (evening).**
+* Three comparators were added; they are not e-values: an exact binomial test, Bayesian no borrowing and Bayesian
+  EXNEX. Each analyses every basket once at 30 patients, and the Bayesian γ is calibrated in the global null. See
+  `docs/borrowing-methods.md`, section B.
+* The study now has 220 cells; rerun both horizons on the cluster.
+* The deck still shows the earlier open-ended results without the comparators.

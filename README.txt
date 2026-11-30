@@ -19,7 +19,8 @@ simulate.R              Runs the simulation. Every simulation cell (recruitment 
                         Result/<horizon>/cells/sim-<R>-<seed>-<id>.Rdata. When all cells
                         are there, it combines them into one data frame, Results (one row
                         per trial and basket), saved as Result/<horizon>/results.Rdata,
-                        and writes baskets.csv, platform.csv, timing.csv and session.txt.
+                        and writes baskets.csv, platform.csv, timing.csv, thresholds.csv
+                        (of the Bayesian comparators) and session.txt.
                         keep_cell_files in setting.R: keep the separate cell files or not.
 create_plots.R          Figures and tables, from Result/<horizon>/results.Rdata. Per
                         recruitment design: Figures/fig_baskets_<recruitment> (rejection
@@ -72,9 +73,17 @@ On the cluster: mkdir -p logs; sbatch Additional_files/slurm/sim.slurm
 (two array tasks: the fixed and the open-ended design, 1000 trials per cell, 8 cores;
 each task makes its figures afterwards).
 
-Borrowing models: every model is an e-value test (reject when E >= 1/alpha); the models
-only differ in the prior the e-value bets with. See setting.R and
-Additional_files/docs/borrowing-methods.md.
+Methods (Models in setting.R; delete a line to leave a method out):
+  A. seven e-value methods: sequential, reject when E >= 1/alpha; they only differ in the
+     prior the e-value bets with (no borrowing, power priors, EX/NEX, similarity, two-way
+     EX/NEX, oracle). Type I error per basket <= alpha in every scenario.
+  B. three comparators, NOT e-values: one analysis per basket at n_fixed = 30 patients:
+     'frequentist: binomial test' (exact one-sided binomial test at alpha),
+     'Bayesian: no borrowing' and 'Bayesian: EXNEX' (Zhou and Ji 2021, RoBoT): reject when
+     P(p > p0 | data) > gamma, gamma calibrated in the global null (thresholds.csv) or set
+     by hand (bayes_threshold).
+In the figures and tables every name starts with its type ("E-value |", "Frequentist |",
+"Bayesian |"). See Additional_files/docs/borrowing-methods.md.
 The full study has not been run yet: approve the compute first. Timing pilot: about 4.4 (fixed)
 and 5.8 (open) CPU hours at R = 1000, i.e. under 1 h per horizon on 8 cores
 (Additional_files/docs/timing-pilot.md).
