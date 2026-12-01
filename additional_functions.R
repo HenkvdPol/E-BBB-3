@@ -1504,6 +1504,46 @@ make_comparator <- function(model, layout, seed){
   return(list(post = post, threshold = calibrate(), calibrated = TRUE))
 }
 
+################################################################################
+# All Bayesian comparators of a run: posterior and threshold per recruitment design
+################################################################################
+make_comparators <- function(recruitment, models, horizon, seed, separate_process = FALSE){
+  # recruitment = Recruitment and models = Models (setting.R); horizon = 'fixed' or 'open'
+  # seed = start seed of the run (each calibration has its own seed derived from it)
+  # separate_process = TRUE: calibrate in a separate (forked) process. The calibration does
+  #   large matrix products. In the main process these would start the threads of an
+  #   OpenMP BLAS (e.g. OpenBLAS in EasyBuild R modules), and the workers forked afterwards
+  #   (doParallel) then hang for ever. The results are the same either way.
+  # Returns list(comparators = [[recruitment]][[model]] of make_comparator, thresholds).
+  calibrate_all <- function(){
+    comparators <- list()
+    thresholds <- NULL
+    for(r in names(recruitment)){
+      layout_r <- make_design(recruitment[[r]], models[1], horizon)$layout
+      for(m in models[comparator_type(models) == "Bayesian"]){
+        seed_cal <- seed + 3 * 10^6 + 100 * match(m, models) + match(r, names(recruitment))
+        comparators[[r]][[m]] <- make_comparator(m, layout_r, seed_cal)
+        calibrated <- comparators[[r]][[m]]$calibrated
+        empirical <- calibrated && m == "Bayesian: EXNEX"
+        thresholds <- rbind(thresholds, data.frame(recruitment = r, model = m, baskets = nrow(layout_r),
+                                                   threshold = comparators[[r]][[m]]$threshold,
+                                                   calibrated = calibrated,
+                                                   calibration = if(!calibrated) "fixed" else if(empirical) "global_null_mc" else "exact",
+                                                   n_calibration = if(empirical) n_calibration else NA,
+                                                   seed = if(empirical) seed_cal else NA))
+      }
+    }
+    return(list(comparators = comparators, thresholds = thresholds))
+  }
+  if(separate_process && .Platform$OS.type == "unix"){
+    out <- parallel::mccollect(parallel::mcparallel(calibrate_all()))[[1]]
+    if(is.null(out)) stop("The calibration process of the comparators ended without a result.")
+    if(inherits(out, "try-error")) stop("Calibration of the comparators failed: ", out)
+    return(out)
+  }
+  return(calibrate_all())
+}
+
 
 ################################################################################
 # Design of one simulation cell (from the settings)

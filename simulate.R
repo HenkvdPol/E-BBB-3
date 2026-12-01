@@ -35,6 +35,7 @@ Settings$use_cluster <- use_cluster
 Settings$startSeed0 <- startSeed
 
 cat('\n', horizon, R, startSeed, use_cluster)
+cat('\n BLAS:', sessionInfo()$BLAS, '| OMP_NUM_THREADS =', Sys.getenv('OMP_NUM_THREADS', 'unset'))
 
 # All simulation cells: recruitment design x scenario x borrowing model
 sim <- expand.grid('Recruitment' = names(Recruitment),
@@ -73,23 +74,12 @@ cat('\n Run:', folder, '\n')
 
 # The threshold gamma is calibrated once per recruitment design (the number of baskets
 # differs) under the global null, or taken from bayes_threshold (setting.R).
-Comparators <- list()
-Thresholds <- NULL
-for(r in names(Recruitment)){
-  layout_r <- make_design(Recruitment[[r]], Models[1], horizon)$layout
-  for(m in Models[comparator_type(Models) == 'Bayesian']){
-    seed_cal <- startSeed + 3 * 10^6 + 100 * match(m, Models) + match(r, names(Recruitment))
-    Comparators[[r]][[m]] <- make_comparator(m, layout_r, seed_cal)
-    calibrated <- Comparators[[r]][[m]]$calibrated
-    empirical <- calibrated && m == 'Bayesian: EXNEX'
-    Thresholds <- rbind(Thresholds, data.frame(recruitment = r, model = m, baskets = nrow(layout_r),
-                                               threshold = Comparators[[r]][[m]]$threshold,
-                                               calibrated = calibrated,
-                                               calibration = if(!calibrated) 'fixed' else if(empirical) 'global_null_mc' else 'exact',
-                                               n_calibration = if(empirical) n_calibration else NA,
-                                               seed = if(empirical) seed_cal else NA))
-  }
-}
+# With use_cluster the calibration runs in a separate process: in this process its matrix
+# products would start the threads of an OpenMP BLAS, and the workers forked below would
+# then hang for ever (Additional_files/tests/fork_safety.R).
+Calibration <- make_comparators(Recruitment, Models, horizon, startSeed, separate_process = use_cluster)
+Comparators <- Calibration$comparators
+Thresholds <- Calibration$thresholds
 if(!is.null(Thresholds)){
   write.csv(Thresholds, file.path(folder, 'thresholds.csv'), row.names = FALSE)
   print(Thresholds)
@@ -157,6 +147,10 @@ if(use_cluster){
   message("SLURM_CPUS_PER_TASK: ", Sys.getenv("SLURM_CPUS_PER_TASK"))
   message("SLURM_JOB_ID: ", Sys.getenv("SLURM_JOB_ID"))
   message("detectCores: ", parallel::detectCores())
+  if(Sys.getenv("OMP_NUM_THREADS") != "1"){
+    message("Note: OMP_NUM_THREADS is not 1, so every worker may start BLAS threads of its own ",
+            "and compete for the cores. sim.slurm sets it to 1.")
+  }
 
   # Want to know the time
   start <- proc.time()

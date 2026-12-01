@@ -82,3 +82,21 @@ for (m in stt$Models[comparator_type(stt$Models) != "e-value"]) {
   check(sprintf("setting.R: '%s' runs on the unbalanced 4 x 3 layout (11 baskets, n = 30)", m),
         nrow(r) == 33 && all(r$n == 30) && !anyNA(r$reject))
 }
+
+## All comparators of a run (simulate.R): the same thresholds in a separate process
+stt$make_comparator <- mc; stt$make_design <- md
+mcs <- make_comparators; environment(mcs) <- stt
+inside <- mcs(stt$Recruitment, stt$Models, "open", 17, separate_process = FALSE)
+check("make_comparators: one Bayesian threshold per recruitment design and Bayesian comparator",
+      nrow(inside$thresholds) == 2 * sum(comparator_type(stt$Models) == "Bayesian") &&
+        all(c("balanced", "unbalanced") %in% names(inside$comparators)))
+if (.Platform$OS.type == "unix") {
+  apart <- mcs(stt$Recruitment, stt$Models, "open", 17, separate_process = TRUE)
+  y <- matrix(c(9, 2, 4, 1), 2, 11); n <- matrix(30, 2, 11)
+  check("make_comparators: a separate (forked) process gives identical thresholds and posteriors",
+        identical(apart$thresholds, inside$thresholds) &&
+          identical(apart$comparators$unbalanced[["Bayesian: EXNEX"]]$post(y, n),
+                    inside$comparators$unbalanced[["Bayesian: EXNEX"]]$post(y, n)))
+} else {
+  skip("make_comparators: separate process", "forking needs Unix")
+}

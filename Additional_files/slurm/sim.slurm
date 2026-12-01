@@ -22,6 +22,11 @@ module load R/4.4.2-gfbf-2024a
 # Unset variables are errors from here on (not earlier: module scripts may use them).
 set -u
 
+# One BLAS thread per R process, set before R starts. The workers (one per core) already
+# use all cores. The BLAS of this R module (OpenBLAS) uses OpenMP threads, which also
+# make forked workers hang once the main process has used them.
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+
 cd "$SLURM_SUBMIT_DIR"
 PARAMS=$(sed -n "${SLURM_ARRAY_TASK_ID}p" Additional_files/slurm/parameters.txt)
 
@@ -29,6 +34,7 @@ echo "========================================="
 echo "Job array ID:  $SLURM_ARRAY_JOB_ID"
 echo "Task index:    $SLURM_ARRAY_TASK_ID"
 echo "Parameters:    $PARAMS"
+echo "BLAS threads:  OMP_NUM_THREADS=$OMP_NUM_THREADS"
 echo "========================================="
 
 run_id="slurm-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID}"
