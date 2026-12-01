@@ -1,0 +1,402 @@
+% =============================================================================
+%  E-BBB-3: set-up and first results of the open-ended design (30 November 2026)
+%  Beamer version of E-BBB-3_simulation_results_2026-11-30.pptx (same slides and numbers).
+%
+%  Compile in this folder:  pdflatex presentation.tex   (twice)
+%  Figures:   figures/scenarios.pdf          (figures/make_scenarios.R)
+%             figures/tradeoff_balanced.pdf  (figures/make_tradeoff_slide.R, open run R = 2000, seed 2026)
+%  Numbers:   open-ended run R = 2000, seed 2026 (seven e-value methods), with the corrected
+%             null classification of basket T1-B1 in the additive scenario. Every chart
+%             and table keeps its numbers in this file, so they can be edited directly.
+%  Speaker notes: \note{...}; show them with \setbeameroption{show notes on second screen}.
+% =============================================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage{pgfplots}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins}
+\pgfplotsset{compat=1.17}
+
+% ---------------------------------------------------------------- colours
+\definecolor{ebteal}{HTML}{0F4C5C}    % main colour
+\definecolor{ebink}{HTML}{1F2A37}     % text
+\definecolor{ebpale}{HTML}{EAF2F3}    % light background
+\definecolor{eblight}{HTML}{7FB3BF}   % second series
+\definecolor{ebgrey}{HTML}{5C6B73}    % captions
+\definecolor{ebline}{HTML}{CFE0E3}
+\definecolor{ebpeach}{HTML}{FBEDE4}   % callout
+\definecolor{ebrust}{HTML}{8A3A00}
+\definecolor{ebcard}{HTML}{16596A}    % cards on the closing slide
+% methods (as in the figures)
+\definecolor{mNone}{HTML}{000000}
+\definecolor{mPowEq}{HTML}{E69F00}
+\definecolor{mPowCol}{HTML}{56B4E9}
+\definecolor{mExnex}{HTML}{009E73}
+\definecolor{mSim}{HTML}{CC79A7}
+\definecolor{mTwoway}{HTML}{D55E00}
+\definecolor{mOracle}{HTML}{999999}
+
+% ---------------------------------------------------------------- beamer look
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=ebink}
+\setbeamercolor{frametitle}{fg=ebteal, bg=white}
+\setbeamerfont{frametitle}{size=\Large, series=\bfseries}
+\setbeamercolor{itemize item}{fg=ebteal}
+\setbeamertemplate{itemize item}[circle]
+\setbeamertemplate{footline}{%
+  \hspace{0.45cm}\textcolor{ebgrey}{\scriptsize E-BBB-3 simulation study \;|\; open-ended design \;|\; 30 November 2026}%
+  \hfill\textcolor{ebgrey}{\scriptsize\insertframenumber}\hspace{0.45cm}\vspace{0.18cm}}
+\setbeamersize{text margin left=0.45cm, text margin right=0.45cm}
+
+% dark frames (title and closing)
+\newenvironment{darkframe}{\setbeamercolor{background canvas}{bg=ebteal}\setbeamercolor{normal text}{fg=white}%
+  \setbeamercolor{frametitle}{fg=white, bg=ebteal}\setbeamertemplate{footline}{}\usebeamercolor[fg]{normal text}}{}
+
+\newcommand{\swatch}[1]{\textcolor{#1}{\rule{0.9ex}{1.8ex}}}
+\newcommand{\lead}[1]{\textbf{\textcolor{ebteal}{#1}}}
+\newcommand{\stephead}[3]{{\tikz[baseline=-0.6ex]\node[circle, fill=#1, text=#2, font=\scriptsize\bfseries, inner sep=0pt, minimum size=0.42cm]{#3};}}
+\newtcolorbox{stepbox}[1][]{enhanced, nobeforeafter, box align=center, colback=ebpale, colframe=ebline, arc=4pt, boxrule=0.5pt, left=4pt, right=4pt, top=4pt, bottom=4pt, width=3.3cm, height=2.75cm, fontupper=\footnotesize\raggedright, #1}
+
+% charts: shared style
+\pgfplotsset{ebbar/.style={
+  xbar, scale only axis, width=4.2cm, height=3.95cm, bar width=4pt,
+  ytick={1,...,7}, y dir=reverse, enlarge y limits=0.08,
+  yticklabels={No borrowing, Power: tumour + biomarker, Power: biomarker, EX/NEX: biomarker,
+               Similarity (JSD), Two-way EX/NEX, Oracle},
+  yticklabel style={font=\scriptsize, text=ebink}, xticklabel style={font=\scriptsize, text=ebgrey},
+  axis line style={ebline}, tick style={draw=none}, xmajorgrids, grid style={ebline!60},
+  nodes near coords, nodes near coords style={font=\tiny, text=ebgrey, /pgf/number format/.cd, fixed, precision=1, zerofill},
+  legend style={at={(0.5,-0.10)}, anchor=north, legend columns=2, draw=none, font=\scriptsize},
+  title style={font=\small\bfseries, text=ebink, align=center, text width=4.6cm}},
+  ebnolabels/.style={yticklabels={}}}
+
+\title{E-values with Bayesian borrowing for basket trials}
+\subtitle{Simulation study E-BBB-3: set-up and first results of the open-ended design}
+\date{30 November 2026}
+
+\begin{document}
+
+% =============================================================================
+% 1. Title
+% =============================================================================
+\begin{darkframe}
+\begin{frame}[plain]
+  \vspace*{1.6cm}
+  {\usebeamerfont{title}\LARGE\bfseries E-values with Bayesian borrowing\\[2pt] for basket trials\par}
+  \vspace{0.5cm}
+  {\large\textcolor{ebpale}{Simulation study E-BBB-3: set-up and first results of the open-ended design}\par}
+  \vspace{0.2cm}
+  {\large\textcolor{ebpale}{30 November 2026}\par}
+  \note{Short overview: why e-values, what the seven borrowing methods are, the scenarios and set-up, and the first
+  results (open-ended design, 2000 trials per cell).}
+\end{frame}
+\end{darkframe}
+
+% =============================================================================
+% 2. Background
+% =============================================================================
+\begin{frame}{Why e-values for basket trials}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \vspace{0.2cm}
+      \lead{Many small baskets.} A basket trial tests one treatment in several tumour types and biomarker groups;
+      each basket has few patients.\par\medskip
+      \lead{Borrowing helps, but at a risk.} Sharing information between baskets raises power, but with a Bayesian
+      decision rule the type I error depends on whether the borrowing model is right.\par\medskip
+      \lead{E-values keep the error control.} An e-value is a bet against $H_0\colon p \le p_0$. Whatever the bet,
+      $P(E \text{ ever} \ge 1/\alpha) \le \alpha$: at every analysis, with any stopping rule and without a maximum
+      sample size.
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1.05cm, y=-1.05cm]
+        \foreach \c in {1,2,3} \node[text=ebgrey, font=\scriptsize\bfseries] at (\c, 0.35) {B\c};
+        \foreach \r in {1,...,4} {
+          \node[text=ebgrey, font=\scriptsize\bfseries] at (0.35, \r) {T\r};
+          \foreach \c in {1,2,3} {
+            \ifnum\c=1
+              \node[draw=ebteal, fill=ebteal, rounded corners=2pt, minimum size=0.92cm, text=white, font=\tiny] at (\c, \r) {T\r-B\c};
+            \else
+              \node[draw=ebline, fill=ebpale, rounded corners=2pt, minimum size=0.92cm, text=ebink, font=\tiny] at (\c, \r) {T\r-B\c};
+            \fi
+          }
+        }
+      \end{tikzpicture}\par
+      \vspace{0.1cm}
+      {\scriptsize\textcolor{ebgrey}{4 tumour types $\times$ 3 biomarker groups = 12 baskets, each with its own e-value
+      (dark: e.g.\ biomarker 1 active)}}
+    \end{column}
+  \end{columns}
+  \note{The grid is the eBBB grid. Each basket gets its own test of H0: p <= p0 = 0.10.}
+\end{frame}
+
+% =============================================================================
+% 3. Every method is an e-value test
+% =============================================================================
+\begin{frame}{Every method is an e-value test; only the bet differs}
+  \centering
+  \begin{stepbox}\stephead{ebteal}{white}{1}\;\textbf{\textcolor{ebteal}{Data so far}}\par\smallskip
+    Responses and patients of all baskets at the analysis\end{stepbox}%
+  {\,\textcolor{ebgrey}{$\boldsymbol{\rightarrow}$}\,}%
+  \begin{stepbox}\stephead{ebteal}{white}{2}\;\textbf{\textcolor{ebteal}{Borrowing model}}\par\smallskip
+    One of the seven methods fits a Bayesian model to these data\end{stepbox}%
+  {\,\textcolor{ebgrey}{$\boldsymbol{\rightarrow}$}\,}%
+  \begin{stepbox}\stephead{ebteal}{white}{3}\;\textbf{\textcolor{ebteal}{The bet}}\par\smallskip
+    Its posterior for the basket, restricted to $p > p_0$ and frozen, is the prior for the next block\end{stepbox}%
+  {\,\textcolor{ebgrey}{$\boldsymbol{\rightarrow}$}\,}%
+  \begin{stepbox}[colback=ebteal, colframe=ebteal, coltext=white]\stephead{white}{ebteal}{4}\;\textbf{The test}\par\smallskip
+    $E$ is multiplied by the betting factor of the new patients; reject when $E \ge 1/\alpha = 20$\end{stepbox}
+
+  \vspace{0.3cm}
+  \begin{tikzpicture}
+    \node[draw=ebpeach!70!orange, fill=ebpeach, rounded corners=4pt, text width=14.3cm, inner sep=7pt, align=left, font=\small] {%
+      \textbf{\textcolor{ebrust}{Same guarantee for every method:}} type I error $\le 5\%$ per basket, at every analysis,
+      because each bet is fixed before its patients are seen. A good bet gives more power or fewer patients; a bad bet
+      never gives more type I error. None of the seven rejects on a posterior probability.};
+  \end{tikzpicture}
+
+  \vspace{0.25cm}
+  \begin{minipage}{14.6cm}\small
+    \lead{Open-ended design:} a second e-value per basket tests futility ($H\colon p \ge p_1 = 0.30$) with the same
+    posterior restricted to $p < p_1$; the basket stops when it reaches $1/\beta = 5$.
+  \end{minipage}
+  \note{Answer to 'which method uses e-values and which is Bayesian': all seven are e-value tests. Bayesian
+  modelling only decides the bet. A Bayesian decision rule (posterior probability threshold) is not in this run; the
+  frequentist and Bayesian comparators were added to the code afterwards.}
+\end{frame}
+
+% =============================================================================
+% 4. The seven methods
+% =============================================================================
+\begin{frame}{Seven bets: what each method borrows from}
+  \scriptsize
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabularx}{\textwidth}{@{}c>{\bfseries\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
+    \rowcolor{ebteal}
+    & \textcolor{white}{Method} & \textcolor{white}{\textbf{Borrows from}} & \textcolor{white}{\textbf{How the bet is formed}}\\
+    \swatch{mNone}   & No borrowing & Nothing & Beta$(1 + y, 1 + n - y)$: the basket's own data only (reference)\\
+    \rowcolor{ebpale!50}
+    \swatch{mPowEq}  & Power prior: tumour type + biomarker & Same tumour type and same biomarker group & Their responses and non-responses added at weight 0.5\\
+    \swatch{mPowCol} & Power prior: biomarker group & Same biomarker group & Their data added at weight 1 (assumes the biomarker drives response)\\
+    \rowcolor{ebpale!50}
+    \swatch{mExnex}  & EX/NEX: biomarker group & Same biomarker group, if the basket fits & Mixture of `power, biomarker' and `no borrowing' (prior 0.5 each), reweighted by the basket's own data\\
+    \swatch{mSim}    & Similarity weights (JSD) & Every basket that looks similar & Data added at weight $(1 - \mathrm{JSD})^2$ between the own-data posteriors; 0 below 0.3\\
+    \rowcolor{ebpale!50}
+    \swatch{mTwoway} & Two-way EX/NEX & Tumour type and biomarker, as a model & $\operatorname{logit} p = \mu$ + tumour + biomarker + noise (EX) or separate (NEX); MCMC on a grid\\
+    \swatch{mOracle} & Oracle (true rate) & The truth & Bets on the true rate ($p_1$ for a null basket): a truth-informed benchmark only\\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.25cm}
+  {\scriptsize\textcolor{ebgrey}{The first five and the oracle are the priors of eBBB (T.~Jacobs); the two-way EX/NEX is
+  ours and replaces eBBB's Stan fit. Two-way hyperparameters as in eBBB.}}
+  \note{Colours match the figures. 'Power, column' in the code is 'Power prior: biomarker group' in the figures;
+  'power, equal' is 'Power prior: tumour type + biomarker'.}
+\end{frame}
+
+% =============================================================================
+% 5. Scenarios
+% =============================================================================
+\begin{frame}{Eleven response scenarios on the $4 \times 3$ grid}
+  \begin{columns}[T]
+    \begin{column}{0.8\textwidth}
+      \includegraphics[width=\textwidth]{figures/scenarios.pdf}
+    \end{column}
+    \begin{column}{0.18\textwidth}
+      \footnotesize
+      \vspace{0.3cm}
+      \lead{Null basket:} $p \le p_0 = 0.10$\par\medskip
+      \lead{Active basket:} $p > p_0$ (bold), mostly $p_1 = 0.30$\par\medskip
+      Scenarios 1--4 are those of eBBB; 5--11 test borrowing along rows, single baskets, additive effects,
+      interactions and strong heterogeneity.
+    \end{column}
+  \end{columns}
+  \note{In the additive scenario several active baskets are only slightly above p0 (0.13 to 0.23); these are hard to
+  find.}
+\end{frame}
+
+% =============================================================================
+% 6. Set-up
+% =============================================================================
+\begin{frame}{Simulation set-up}
+  \centering
+  \begin{tikzpicture}[card/.style={draw=ebline, fill=ebpale, rounded corners=4pt, text width=3.15cm,
+                                   minimum height=1.45cm, align=left, inner sep=5pt, anchor=north west}]
+    \foreach \v/\t [count=\i from 0] in {154/{cells: 2 recruitment designs $\times$ 11 scenarios $\times$ 7 methods},
+                                         {2,000}/{trials per cell, shared patient outcomes across methods},
+                                         12/{baskets (11 in the unbalanced design)},
+                                         {$\approx$\,20\,h}/{CPU time in total; 72 min for the slowest cell}}
+      \node[card] at (\i*3.68, 0) {{\Large\bfseries\textcolor{ebteal}{\v}}\\[2pt]{\scriptsize\t}};
+  \end{tikzpicture}
+
+  \vspace{0.15cm}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}\small
+      \lead{Recruitment in calendar time}
+      \begin{itemize}\scriptsize\setlength{\itemsep}{1pt}
+        \item Balanced: every basket one patient per time unit, all open at time 0
+        \item Unbalanced: rates 1, 0.5 or 0.25 falling with tumour type and biomarker; cell (3,3) absent; basket
+              (2,3) opens at time 20
+        \item Analyses of all baskets every 5 time units
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}\small
+      \lead{Open-ended design (this run)}
+      \begin{itemize}\scriptsize\setlength{\itemsep}{1pt}
+        \item $p_0 = 0.10$, $p_1 = 0.30$, $\alpha = 0.05$ per basket, $\beta = 0.20$
+        \item Stop for efficacy at $E \ge 20$ or for futility at $E_f \ge 5$; no maximum sample size
+        \item 150 patients per basket only ends the computation (reached in at most 0.7\% of trials per cell)
+        \item The fixed design (efficacy or 30 patients) is in the code; its results are not shown here
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{Run on the cluster with R = 2000 and start seed 2026. The fixed-design run was not part of the results sent.}
+\end{frame}
+
+% =============================================================================
+% 7. Type I error
+% =============================================================================
+\begin{frame}{Type I error stays below 5\% per basket for every method}
+  \small Largest per-basket type I error over all null baskets and scenarios: 2.7--3.7\%. The family-wise error is
+  not controlled: 10--23\% with 12 null baskets.
+
+  \vspace{0.2cm}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ebbar, title={Per-basket type I error (\%), bound $\alpha = 5\%$}, xmin=0, xmax=5]
+      % order: no borrowing, power equal, power column, EX/NEX, similarity, two-way, oracle
+      \addplot[fill=ebteal, draw=none] coordinates {(3.60,1) (3.70,2) (3.45,3) (3.30,4) (2.65,5) (3.25,6) (3.45,7)};
+      \addplot[fill=eblight, draw=none] coordinates {(1.72,1) (1.47,2) (1.43,3) (1.54,4) (1.35,5) (1.21,6) (2.00,7)};
+      \legend{largest per basket, mean per basket}
+    \end{axis}
+  \end{tikzpicture}\hspace{0.5cm}%
+  \begin{tikzpicture}
+    \begin{axis}[ebbar, ebnolabels, title={FWER in the global null (\%)}, xmin=0, xmax=25]
+      \addplot[fill=ebteal, draw=none] coordinates {(16.20,1) (13.95,2) (13.75,3) (14.55,4) (13.80,5) (10.05,6) (23.05,7)};
+      \addplot[fill=eblight, draw=none] coordinates {(19.90,1) (13.60,2) (14.05,3) (16.35,4) (12.55,5) (14.15,6) (21.70,7)};
+      \legend{balanced, unbalanced}
+    \end{axis}
+  \end{tikzpicture}
+  \note{The per-basket bound holds by construction. FWER: the two-way EX/NEX is lowest in the balanced design; the
+  oracle is highest because it bets on p1 for every null basket, the most powerful bet against p0.}
+\end{frame}
+
+% =============================================================================
+% 8. Power and sample size
+% =============================================================================
+\begin{frame}{Borrowing adds a little power and costs patients}
+  \small Against no borrowing, averaged over the scenarios: power $+0.7$ to $+2.7$ points, total sample size $+2\%$ to
+  $+15\%$. Only the oracle saves patients ($-4\%$ and $-13\%$): better bets can.
+
+  \vspace{0.2cm}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ebbar, title={Power vs no borrowing (percentage points)}, xmin=-2, xmax=4]
+      \addplot[fill=ebteal, draw=none] coordinates {(0,1) (0.73,2) (1.33,3) (1.05,4) (1.42,5) (2.71,6) (0.84,7)};
+      \addplot[fill=eblight, draw=none] coordinates {(0,1) (0.74,2) (1.09,3) (0.73,4) (1.00,5) (1.12,6) (-0.89,7)};
+      \legend{balanced, unbalanced}
+    \end{axis}
+  \end{tikzpicture}\hspace{0.5cm}%
+  \begin{tikzpicture}
+    \begin{axis}[ebbar, ebnolabels, title={Expected total sample size vs no borrowing (\%)}, xmin=-20, xmax=20]
+      \addplot[fill=ebteal, draw=none] coordinates {(0,1) (6.15,2) (10.02,3) (6.05,4) (11.86,5) (14.74,6) (-4.40,7)};
+      \addplot[fill=eblight, draw=none] coordinates {(0,1) (3.81,2) (5.92,3) (2.62,4) (7.69,5) (1.88,6) (-13.49,7)};
+      \legend{balanced, unbalanced}
+    \end{axis}
+  \end{tikzpicture}
+  \note{Mean power without borrowing: 87.7\% (balanced) and 87.4\% (unbalanced), pulled down by the additive scenario;
+  in the other scenarios it is about 90\%. Expected total sample size without borrowing: 260 and 231 patients. In the
+  open-ended design both stopping rules pin power, so better bets should show as fewer patients. Borrowing also changes
+  the futility bet: neighbours pull the estimate towards p1, the futility e-value grows more slowly and baskets run
+  longer.}
+\end{frame}
+
+% =============================================================================
+% 9. Summary table
+% =============================================================================
+\begin{frame}{Summary table: means with standard-error intervals}
+  \small Example: biomarker 1 active, balanced recruitment. Each cell: mean [mean $-$ 2 SE, mean $+$ 2 SE] over 2,000
+  trials. One table per recruitment design, all scenarios (\texttt{Tables/table\_<recruitment>.csv} and \texttt{.tex}).
+
+  \vspace{0.2cm}
+  \scriptsize
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabularx}{\textwidth}{@{}c>{\bfseries\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}p{2.15cm}>{\raggedright\arraybackslash}p{2.15cm}>{\raggedright\arraybackslash}p{2.15cm}@{}}
+    \rowcolor{ebteal}
+    & \textcolor{white}{Method} & \textcolor{white}{\textbf{Type I error per null basket (\%)}} & \textcolor{white}{\textbf{FWER (\%)}}
+    & \textcolor{white}{\textbf{Power (\%)}} & \textcolor{white}{\textbf{Total sample size}}\\
+    \swatch{mNone}   & No borrowing                         & 1.57 [1.38, 1.77] & 12.1 [10.6, 13.6] & 90.4 [89.8, 91.1] & 257 [254, 259]\\
+    \rowcolor{ebpale!50}
+    \swatch{mPowEq}  & Power prior: tumour type + biomarker & 1.39 [1.20, 1.57] & 10.6 [9.2, 12.0]  & 91.6 [91.0, 92.3] & 265 [263, 268]\\
+    \swatch{mPowCol} & Power prior: biomarker group         & 1.19 [1.02, 1.36] & 9.2 [7.9, 10.4]   & 93.7 [93.1, 94.3] & 272 [269, 274]\\
+    \rowcolor{ebpale!50}
+    \swatch{mExnex}  & EX/NEX: biomarker group              & 1.35 [1.17, 1.53] & 10.4 [9.0, 11.8]  & 92.6 [92.0, 93.2] & 267 [265, 269]\\
+    \swatch{mSim}    & Similarity weights (JSD)             & 1.32 [1.14, 1.51] & 10.1 [8.8, 11.4]  & 91.5 [90.8, 92.1] & 290 [288, 293]\\
+    \rowcolor{ebpale!50}
+    \swatch{mTwoway} & Two-way EX/NEX                       & 0.90 [0.75, 1.05] & 7.0 [5.9, 8.1]    & 93.1 [92.5, 93.7] & 294 [292, 297]\\
+    \swatch{mOracle} & Oracle (true rate)                   & 2.10 [1.88, 2.32] & 15.8 [14.2, 17.5] & 90.8 [90.1, 91.4] & 244 [242, 246]\\
+    \bottomrule
+  \end{tabularx}
+
+  \vspace{0.25cm}
+  {\scriptsize\textcolor{ebgrey}{Here two-way EX/NEX has the lowest type I error and FWER; the power prior on the
+  biomarker group has the highest power (93.7\%) with fewer patients than two-way (272 vs 294).}}
+  \note{The same quantities for every scenario are in Tables/. The figure of rejection per basket (fig\_baskets) shows
+  the per-basket rates with the same +/- 2 SE bars.}
+\end{frame}
+
+% =============================================================================
+% 10. Trade-off figure
+% =============================================================================
+\begin{frame}{Power against sample size per scenario (balanced recruitment)}
+  \small Two-way EX/NEX has the highest power of the six methods in 8 of 10 scenarios (5 of 10 unbalanced), with the
+  most patients; the oracle needs the fewest.
+
+  \vspace{0.1cm}
+  \centering
+  \includegraphics[height=6.2cm]{figures/tradeoff_balanced.pdf}
+  \note{Mean power over active baskets against expected total sample size. The unbalanced version is
+  Figures/fig\_tradeoff\_unbalanced.}
+\end{frame}
+
+% =============================================================================
+% 11. Conclusions
+% =============================================================================
+\begin{darkframe}
+\begin{frame}{What we see so far}
+  \centering
+  \begin{tikzpicture}[card/.style={draw=ebcard!70!white, fill=ebcard, rounded corners=5pt, text width=6.55cm,
+                                   minimum height=4.6cm, align=left, inner sep=9pt, anchor=north west, text=ebpale}]
+    \node[card] at (0, 0) {{\large\bfseries\textcolor{white}{Findings (open-ended design)}}\par\smallskip\small
+      \begin{itemize}
+        \item Validity holds: per-basket type I error $\le 3.7\%$ for all seven methods
+        \item Borrowing gives $+1$ to $+3$ points of power but 2--15\% more patients
+        \item Two-way EX/NEX: most power and lowest FWER (balanced), but the most patients
+        \item The oracle saves 4--13\% of patients: better bets have room to gain
+      \end{itemize}};
+    \node[card] at (7.45, 0) {{\large\bfseries\textcolor{white}{Next steps}}\par\smallskip\small
+      \begin{itemize}
+        \item Fixed design (at most 30 per basket): borrowing should show as power
+        \item Check why borrowing slows futility stops; try borrowing for the efficacy bet only
+        \item Run the 220-cell study with the frequentist and Bayesian comparators (now in the code)
+        \item Sensitivity to the two-way hyperparameters
+      \end{itemize}};
+  \end{tikzpicture}
+
+  \vspace{0.3cm}
+  {\footnotesize\textcolor{ebline}{Figures: Figures/ (rejection per basket and power against sample size);
+  tables: Tables/ (means with $\pm 2$ SE intervals)}}
+  \note{The additive scenario's basket T1-B1 has p exactly p0; the earlier summaries counted it as active through a
+  rounding issue. The figures and numbers in this deck use the corrected classification.}
+\end{frame}
+\end{darkframe}
+
+\end{document}

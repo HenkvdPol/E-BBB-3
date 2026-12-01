@@ -545,3 +545,28 @@ once at `n_fixed = 30` patients, using the same patients as the e-value methods 
 * **Fix.** `sim.slurm` now turns on `set -u` only after the modules are loaded.
 * **Not changed.** The production results, the deck and `setup.pdf` are not regenerated; the set-up's storage
   section still needs a refresh.
+
+---
+
+## 2026-12-01 — LaTeX (Beamer) version of the presentation
+
+**`Additional_files/presentation/presentation.tex`** (and `presentation.pdf`): the 11 slides of the 30 November
+deck, with the same text and numbers.
+* The charts are pgfplots and the tables are LaTeX tables, with their numbers in the `.tex` file, so they can be
+  edited directly.
+* The speaker notes are `\note{}`.
+
+**Figures** (in `figures/`), sized for the slides and made by scripts:
+* `make_scenarios.R` makes the scenario grids.
+* `make_tradeoff_slide.R <results.Rdata> [recruitment]` makes power against sample size, using the corrected null
+  classification.
+
+**One change to the content.** The next-steps slide now says the comparators are in the code and the 220-cell study
+still has to run. The deck said they were still to be added.
+
+**Checks.** The file compiles with pdflatex without errors, and every page was checked visually.
+
+**Earlier finding the same day.** The run-time check found no regression (see the conversation):
+* the current code gives the same results in the same time as the 27 November version;
+* the calibration takes about 3 min, each EXNEX comparator cell about 18 s, and the summaries about 1 min;
+* the cluster runs each cell 3–4 times slower than the test machine.

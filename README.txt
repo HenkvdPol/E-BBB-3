@@ -51,7 +51,9 @@ Additional_files/       Everything else:
   validation/             reference calculations (quadrature, JAGS) and the exact
                           open-ended feasibility analysis, with their results;
   slurm/                  sim.slurm and parameters.txt for the cluster;
-  presentation/           short slide deck on the set-up and results;
+  presentation/           short slide deck on the set-up and results: PowerPoint and
+                          LaTeX (presentation.tex, Beamer; figures/ with the scripts
+                          that make its figures from a results.Rdata);
   legacy/                 the earlier code (design-optimal e-values, Simon, Bayesian
                           comparators), unchanged;
   PROJECT_HISTORY.md      decisions and results over time;
