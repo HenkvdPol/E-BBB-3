@@ -47,7 +47,8 @@ Additional_files/       Everything else:
                           two-way model and its validation, known limitations,
                           validation plan, review, entry-time proposal,
                           implementation plan;
-  tests/                  tests of additional_functions.R (run_tests.R, parse_all.R);
+  tests/                  tests of additional_functions.R (run_tests.R, parse_all.R)
+                          and fork_safety.R (forked workers with an OpenMP BLAS);
   validation/             reference calculations (quadrature, JAGS) and the exact
                           open-ended feasibility analysis, with their results;
   slurm/                  sim.slurm and parameters.txt for the cluster;
@@ -90,7 +91,12 @@ horizon 'open' : no maximum sample size; a basket stops when it is rejected or w
 
 On the cluster: mkdir -p logs; sbatch Additional_files/slurm/sim.slurm
 (two array tasks: the fixed and the open-ended design, 1000 trials per cell, 8 cores;
-each task makes its figures afterwards).
+each task makes its figures afterwards). sim.slurm sets OMP_NUM_THREADS=1: one BLAS thread
+per worker. When starting simulate.R with use_cluster = TRUE elsewhere, set it too
+(OMP_NUM_THREADS=1 Rscript simulate.R ...). An OpenMP-threaded BLAS (as in the cluster's
+R module) can hang forked workers, which then run at 100% CPU without progress. The main
+process therefore calibrates the comparators in a separate process (test:
+Additional_files/tests/fork_safety.R).
 
 Methods (Models in setting.R; delete a line to leave a method out):
   A. seven e-value methods: sequential, reject when E >= 1/alpha; they only differ in the

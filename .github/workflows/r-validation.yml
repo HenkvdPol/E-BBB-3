@@ -33,6 +33,11 @@ jobs:
         run: Rscript Additional_files/tests/run_tests.R
       - name: Legacy framework engine checks
         run: Rscript Additional_files/legacy/checks/fw_engine.R
+      - name: Fork safety of simulate.R with an OpenMP-threaded BLAS (as in cluster R modules)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libopenblas0-openmp
+          LD_PRELOAD=/usr/lib/x86_64-linux-gnu/openblas-openmp/libopenblas.so.0 Rscript Additional_files/tests/fork_safety.R --require-hang
 
   full-checks:
     if: github.event_name == 'workflow_dispatch' && inputs.full_checks == 'true'

@@ -570,3 +570,42 @@ still has to run. The deck said they were still to be added.
 * the current code gives the same results in the same time as the 27 November version;
 * the calibration takes about 3 min, each EXNEX comparator cell about 18 s, and the summaries about 1 min;
 * the cluster runs each cell 3–4 times slower than the test machine.
+
+---
+
+## 2026-12-01 — Cluster runs hung at "id = 8": fork and OpenMP BLAS deadlock
+
+**Symptom.** Both array tasks (R = 1000) ran for more than 5 times the expected time. The last log line was
+`id = 8`: the 8 workers had started cells 1–8, the fast "no borrowing" cells (20–40 s each in the 27 November
+run), and none of them finished.
+
+**Cause.** Since the comparators were added (PR #13), `simulate.R` calibrates the EXNEX threshold in the main
+process before it forks the workers.
+* The calibration does large matrix products. With the OpenBLAS of the cluster's EasyBuild R module, which uses
+  OpenMP threads, these start a team of OpenMP threads in the main process.
+* GNU OpenMP is not fork-safe. A forked worker that does its own large matrix product (every cell does, e.g.
+  `pr %*% grid$p`) waits for threads that do not exist in the child. It waits for ever, spinning at about 100%
+  CPU, so it looks like an infinite loop.
+* The 27 November run had no calibration before the fork, so it did not hang. Smoke runs (R = 2) do not hang
+  either, because their matrices are too small for BLAS threads.
+
+**Reproduced** in the sandbox with Ubuntu's OpenMP OpenBLAS:
+* the current order (calibration, then forked cells 1–2 at R = 1000) hung and was stopped after 300 s;
+* the old order finished in 5.7 s;
+* the current order with `OMP_NUM_THREADS=1` finished in 5.2 s, with the same results.
+
+**Fix.**
+* `sim.slurm` exports `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1` before R starts. This gives
+  one BLAS thread per worker. It probably also explains part of the 3–4 times slower cells on the cluster: up to
+  8 BLAS threads per worker on 8 cores.
+* `simulate.R` calibrates through the new `make_comparators(..., separate_process = use_cluster)`, which runs
+  in a forked child. The main process never uses BLAS before forking, so it is safe even without the export.
+* The thresholds and posteriors are identical either way (unit test in `test_comparators.R`). The full
+  220-cell grid at R = 2 with `use_cluster = TRUE` gives identical results with the old and new code.
+* `simulate.R` logs the BLAS and `OMP_NUM_THREADS`, and notes when the latter is not 1.
+
+**Test.** `Additional_files/tests/fork_safety.R` runs `simulate.R` with forked workers under an OpenMP OpenBLAS
+(`LD_PRELOAD`), without `OMP_NUM_THREADS`, and includes a positive control that must hang.
+* It failed on the old code: the log stopped at `id = 1`, `id = 2`, and the run was stopped after 300 s.
+* It passes on the new code in 36 s.
+* It now runs in CI.
