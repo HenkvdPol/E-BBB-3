@@ -3,6 +3,18 @@
 Status 2026-11-26. Optional design added on branch `feature/lean-framework-twoway-exnex`. The fixed 80-cell study
 (`simulate.R` (settings in `setting.R`) with defaults) is unchanged.
 
+**Note added 2026-12-01 (audit).**
+* The exact numbers in section 3 use the earlier starting prior "none" (NEX, centred at (p0 + p1)/2). The study's
+  "no borrowing" now starts from Beta(1, 1), as in eBBB. Its exact values, per recruitment rate and for the oracle,
+  are in `Additional_files/validation/results/audit_exact.csv` (`Additional_files/validation/audit_checks.R`).
+  Example, blocks of 5, open-ended with e-value futility: type I 0.0148, power at p1 0.900, E[N] 19.3 at p0.
+* The study now has 220 cells per horizon.
+* The telescoping identity holds to 9e-16 for `engine_none`. For the Beta-on-grid priors of `engine_ebbb` it holds
+  only to about 1e-4 on the log scale, because `beta_cells()` puts the Beta tail mass into the end cells. This
+  changes the bet slightly, not validity.
+* The guarantee that every basket stops needs priors that concentrate around the basket's own rate. Fixed-weight
+  power priors do not; see the audit, section F.
+
 ## 1. Question and short answer
 
 **Question.** Can a basket be designed without a maximum sample size, so that the trial may never stop?

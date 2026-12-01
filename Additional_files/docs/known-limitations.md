@@ -1,8 +1,9 @@
 # Known limitations and implementation decisions
 
 This document separates verified properties of the code from planned work. Update it when an item is resolved.
-Last update: 2026-11-26 (priors, stopping rule, hyperparameters and grid aligned with eBBB; earlier: branch `feature/lean-framework-twoway-exnex`: new framework code in `additional_functions.R`, earlier code in
-`Additional_files/legacy/`).
+Last update: 2026-12-01 (audit: `Additional_files/docs/audit-2026-12-01.md`; earlier: 2026-11-26, priors, stopping rule,
+hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twoway-exnex`: new framework code in
+`additional_functions.R`, earlier code in `Additional_files/legacy/`).
 
 ## Statistical scope
 
@@ -56,10 +57,13 @@ Last update: 2026-11-26 (priors, stopping rule, hyperparameters and grid aligned
 11. **Open-ended baskets (added 2026-11-26).** No maximum sample size is needed: Proposition 1 holds over an
     unbounded horizon (`Additional_files/docs/open-ended-design.md`).
     * Without a futility rule, a null basket runs forever with probability at least 1 - alpha.
-    * The optional e-value futility (framework.tex, Proposition 2) bounds P(futility | p >= p1) by beta and stops
-      every basket with a constant response rate eventually.
+    * The optional e-value futility (framework.tex, Proposition 2) bounds P(futility | p >= p1) by beta. It stops
+      every basket with a constant response rate eventually, *if* the priors concentrate around that rate.
+      Fixed-weight power priors keep pooling. In an extreme heterogeneous column they can leave active baskets
+      unresolved (audit 2026-12-01, section F).
     * The exact results cover one basket without borrowing, or borrowing from baskets whose data are complete.
-      Borrowing from still-recruiting baskets needs simulation; only a smoke run was done.
+      Borrowing from still-recruiting baskets needs simulation. The researcher's open-ended run (R = 2000,
+      2026-11-27) agrees with the exact values for no borrowing and the oracle (audit 2026-12-01).
     * The theta grid (width 0.05) becomes coarse for n in the thousands; validity is unaffected.
 
 12. **Differences from eBBB (added 2026-11-26).** The priors, the fixed-design stopping rule (efficacy or
@@ -81,17 +85,20 @@ Last update: 2026-11-26 (priors, stopping rule, hyperparameters and grid aligned
    event-driven simulator and its tests exist.
 2. **ESS-min.** It was added to the legacy wrapper on 2026-11-26. The legacy checks that cover it (`exact_checks.R`)
    have not been rerun since.
-3. **No completed full simulation.** Neither the legacy study nor the new framework study (`simulate.R` (settings in `setting.R`))
-   has been run with `N_SIM = 1000`. Only smoke runs (`N_SIM = 2`) were executed. A full run needs the researcher's
-   approval.
+3. **Completed runs.** The researcher ran the open-ended design without comparators (R = 2000, seed 2026,
+   2026-11-27). The 220-cell runs with comparators (R = 1000, both horizons) hung on the cluster. That was fixed
+   on 2026-12-01 (fork + OpenMP BLAS, PR #16), and these runs still have to be repeated. New full runs need the
+   researcher's approval.
 4. **Run time of the two-way engine.**
    * About 0.035 s per data state (2 cores, reference BLAS), against 0.007 s for one-way EXNEX.
    * Each call also has a fixed cost of about 1 s.
    * Timing pilot (2026-11-26, `Additional_files/docs/timing-pilot.md`). On the 4 x 3 grid, with the eBBB
      hyperparameters:
      * a two-way fit costs about 0.042 s per data state plus 0.5–1.2 s per fit;
-     * the predicted study at R = 1000 takes about 4.4 (fixed) and 5.8 (open) CPU hours, which is 0.6–0.7 h on
-       8 cores; 2 x is a safe upper bound.
+     * the pilot predicted 4.4 (fixed) and 5.8 (open) CPU hours at R = 1000.
+   * Measured on the cluster (open run, R = 2000): 19.9 CPU hours, about 3 h on 8 cores, with two-way EX/NEX taking
+     97%. Cluster cells ran 3–4 x slower than the pilot machine, probably partly because of BLAS threads per
+     worker (`OMP_NUM_THREADS=1` since PR #16).
 5. **Quadrature reference limited to at most 3 columns.** Larger layouts can be checked against JAGS only (or after
    transposing).
 6. **Reproducibility.** Package versions are not pinned (no `renv.lock`). `simulate.R` (settings in `setting.R`) and
@@ -107,7 +114,10 @@ Last update: 2026-11-26 (priors, stopping rule, hyperparameters and grid aligned
    guarantee. Platform `mean_abs_error` is mean absolute estimation error; per-basket `post_bias` is signed bias.
    The proposed dedicated false-borrowing measure is not implemented.
 9. **Later extras not yet on the new code.** Design-optimal comparators, flexible inclusion (acceleration and
-   extension), Bayesian comparators and Simon designs are only in `Additional_files/legacy/`.
+   extension) and Simon designs are only in `Additional_files/legacy/`. The frequentist and Bayesian comparators
+   (binomial test, Bayesian no borrowing, Bayesian EXNEX) have been in the new code since PR #13.
+10. **Bayesian EXNEX comparator outside the global null.** Its threshold is calibrated in the global null only. A
+    null basket among 11 baskets at p1 is rejected about 18% of the time (audit 2026-12-01, section G).
 
 ## Immediate safeguards
 

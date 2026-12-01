@@ -609,3 +609,36 @@ process before it forks the workers.
 * It failed on the old code: the log stopped at `id = 1`, `id = 2`, and the run was stopped after 300 s.
 * It passes on the new code in 36 s.
 * It now runs in CI.
+
+---
+
+## 2026-12-01 — Audit of the framework, code and results
+
+The researcher asked whether we are still doing what we want to do. The audit uses examples that can be checked by
+hand, exact calculations, extreme cases and negative controls. Report: `Additional_files/docs/audit-2026-12-01.md`;
+checks: `Additional_files/validation/audit_checks.R`.
+
+**Main results.**
+* **Validity holds.** Every e-value prior keeps type I ≤ α exactly, also next to neighbours that always or never
+  respond, and for an adversarial plug-in bet. The largest value was 0.017.
+* **Negative controls fail as they should:**
+  * a prior chosen after its block: 11%;
+  * a prior not restricted to p > p0: 74% at p = 0.02;
+  * a posterior rule at every look: 18–29%.
+* **The pipeline is correct.** The exact values agree with the researcher's R = 2000 open run in 48 comparisons
+  (largest |z| 2.3), and the FWER computed by hand matches the deck.
+
+**Bug fixed.** With the oracle at a true rate of exactly 1 or 0, 0 · log 0 gave NaN and the basket was silently
+"open". No study scenario is affected.
+* Fix: `log_factor()` uses 0 log 0 = 0.
+* `simulate_trials()` now stops on NaN e-values.
+* There are three new tests in `test_ebbb.R`.
+
+**For decision:**
+* proposed text for `framework.tex` (not edited);
+* the fixed design's low power against the binomial test (64% against 84% at p1);
+* two-way against no borrowing also differs in its base prior;
+* the EXNEX comparator reaches 18% type I in a mixed scenario;
+* fixed-weight power priors can leave active baskets unresolved in the open design.
+
+**Docs.** `known-limitations.md` and `open-ended-design.md` are updated. The full audit runs in the manual CI job.
