@@ -59,3 +59,4 @@ jobs:
           Rscript Additional_files/legacy/checks/exact_checks.R
           Rscript Additional_files/legacy/checks/regression.R
           Rscript Additional_files/legacy/checks/unit_flex.R
+          Rscript Additional_files/validation/audit_checks.R

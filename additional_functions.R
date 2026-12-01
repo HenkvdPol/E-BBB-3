@@ -128,7 +128,13 @@ log_factor <- function(w, y, n, grid){
   # y, n = responses and patients in the block (n = 0 gives factor 1)
   # grid = theta grid, or the futility side (futility_side) for the futility e-value
   # The factor is sum_g w_g (p_g / p0)^y ((1 - p_g) / (1 - p0))^(n - y).
-  lr <- outer(y, grid$l1) + outer(n - y, grid$l0)
+  # 0 log 0 = 0: a support point at p = 1 (or q = 0 for futility, e.g. the oracle at a
+  # true rate of 1 or 0) has factor 1 for zero non-responses (or zero responses).
+  t1 <- outer(y, grid$l1)
+  t0 <- outer(n - y, grid$l0)
+  t1[y == 0, ] <- 0
+  t0[n - y == 0, ] <- 0
+  lr <- t1 + t0
   m <- row_max(lr)
   return(m + log(rowSums(w * exp(lr - m))))
 }
@@ -1233,6 +1239,10 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
       logE[upd] <- logE[upd] + log_factor(W[upd, , drop = FALSE], dy, dn, grid)
       if(efut){
         logEf[upd] <- logEf[upd] + log_factor(Wf[upd, , drop = FALSE], dy, dn, fut)
+      }
+      # A NaN e-value would leave the basket undecided and be reported as 'open'.
+      if(anyNA(logE[upd]) || anyNA(logEf[upd])){
+        stop("an e-value is NaN: check the priors and their support")
       }
     }
     n <- n_new

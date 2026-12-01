@@ -46,7 +46,9 @@ Additional_files/       Everything else:
                           with eBBB, timing pilot, open-ended design,
                           two-way model and its validation, known limitations,
                           validation plan, review, entry-time proposal,
-                          implementation plan;
+                          implementation plan, audit of 2026-12-01
+                          (audit-2026-12-01.md; checks in
+                          validation/audit_checks.R);
   tests/                  tests of additional_functions.R (run_tests.R, parse_all.R)
                           and fork_safety.R (forked workers with an OpenMP BLAS);
   validation/             reference calculations (quadrature, JAGS) and the exact

@@ -83,6 +83,21 @@ check("oracle: futility factor = (q/p1)^y ((1-q)/(1-p1))^(n-y)",
 pm <- sapply(1:4, function(k) { pr <- exp(po$logpost[1, k, ]); sum(pr * og$p) / sum(pr) })
 check("oracle: posterior summaries are the true rate", max(abs(pm - q$true)) < 1e-9)
 
+## Oracle at true rates 1 and 0 (0 log 0 = 0; audit 2026-12-01): decided at the first analysis, never NaN
+l12 <- grid_layout(1, 2)
+d12 <- list(layout = l12, n_max = Inf, n_cap = 50, rate = 1, entry = 0, look_every = 5, alpha = 0.05,
+            futility = "evalue", p1 = p1, beta = 0.2)
+q01 <- list(true = c(1, 0), eff = c(1, p1), fut = c(p0, 0))
+s01 <- simulate_trials(c(1, 0), d12, engine_ebbb(grid, l12, "oracle", q = q01), n_sim = 2, seed = 1)
+check("oracle at p = 1: rejected at the first analysis with E = (1/p0)^5",
+      all(s01$reject[s01$p_true == 1]) && all(s01$n[s01$p_true == 1] == 5) &&
+        isTRUE(all.equal(s01$logE[s01$p_true == 1], rep(5 * log(1 / p0), 2))))
+check("oracle at p = 0: futility stop at the first analysis with E^f = (1/(1 - p1))^5",
+      all(s01$stopped[s01$p_true == 0]) && all(s01$n[s01$p_true == 0] == 5) &&
+        isTRUE(all.equal(s01$logEf[s01$p_true == 0], rep(5 * log(1 / (1 - p1)), 2))))
+check("log_factor: support points at p = 1 and q = 0 give finite factors (no NaN)",
+      !anyNA(s01$logE) && !anyNA(s01$logEf))
+
 ## Validity: exact type I error of a null basket, every eBBB prior (as test_validity.R)
 block <- 5; B <- 6; alpha <- 0.05
 exact_typeI <- function(engine, K, rate_other) {
