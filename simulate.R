@@ -85,6 +85,13 @@ if(!is.null(Thresholds)){
   print(Thresholds)
 }
 Run$thresholds <- Thresholds
+
+# Simon's two-stage design of the comparator 'frequentist: Simon two-stage': the same design
+# in every cohort, from p0, p1, alpha and beta (simon_type in setting.R).
+Simon <- simon_design(p0, p1, alpha, beta, type = simon_type)
+cat(sprintf('\n Simon (%s): stop after n1 = %d with <= %d responses; reject with > %d of n = %d (EN(p0) = %.1f)\n',
+            simon_type, Simon$n1, Simon$r1, Simon$r, Simon$n, Simon$EN0))
+Run$simon <- Simon
 write_run_info(Run, folder)
 
 
@@ -121,6 +128,9 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id, fold
     # E-value method: the borrowing model of this cell (the oracle needs the true rates)
     engine <- make_engine(model, design$layout, p_true)
     Result <- simulate_trials(p_true, design, engine, R, seed = seed_outcome, fit_seed = seed_fit)
+  }else if(model == 'frequentist: Simon two-stage'){
+    # Simon's two-stage design in every cohort (same patients)
+    Result <- simulate_simon(p_true, design, R, Simon, p0, seed = seed_outcome)
   }else{
     # Comparator: one analysis per basket at n_fixed patients (same patients)
     comp <- Comparators[[recruitment]][[model]]
@@ -206,9 +216,11 @@ if(all(file.exists(files))){
   Results <- combine_results(files, names(Scenario), Models)
   save(Results, file = file.path(folder, 'results.Rdata'), compress = 'gzip')
 
-  # Per basket and per platform. Per-basket type I error and FWER are separate columns.
-  baskets <- summarise_baskets(Results)
-  platform <- summarise_platform(Results)
+  # Per basket and per platform: type I error per null basket, type II error and power per
+  # active basket, sample size per cohort; the FWER is kept as a separate column.
+  # Expansion: a cohort enrolled more patients than Simon's stage-1 size n1.
+  baskets <- summarise_baskets(Results, n_stage1 = Simon$n1)
+  platform <- summarise_platform(Results, n_stage1 = Simon$n1)
   write.csv(baskets, file.path(folder, 'baskets.csv'), row.names = FALSE)
   write.csv(platform, file.path(folder, 'platform.csv'), row.names = FALSE)
 

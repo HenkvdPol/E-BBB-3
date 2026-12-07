@@ -134,13 +134,15 @@ for (m in st$Models[comparator_type(st$Models) == "e-value"]) {
   d <- md(rec, m, "fixed")
   e <- me(m, d$layout, st$Scenario[["strong heterogeneity"]][inn])
   pz <- e$posterior(matrix(0, 1, sum(inn)), matrix(0, 1, sum(inn)), seed = 1)
-  ok <- identical(dim(pz$logpost), c(1L, sum(inn), length(e$grid$theta))) && d$futility == "none" && nrow(d$layout) == 11
-  check(sprintf("setting.R: '%s' builds on the unbalanced 4 x 3 layout (11 baskets), fixed design without futility", m), ok)
+  ok <- identical(dim(pz$logpost), c(1L, sum(inn), length(e$grid$theta))) && d$futility == st$futility_rule && nrow(d$layout) == 11
+  check(sprintf("setting.R: '%s' builds on the unbalanced 4 x 3 layout (11 baskets), fixed design with futility_rule", m), ok)
 }
 check("setting.R: every scenario has 12 rates in (0, 1)", all(sapply(st$Scenario, function(s) length(s) == 12 && all(s > 0 & s < 1))))
 check("setting.R: eBBB scenarios present", all(c("global null", "biomarker 1 active", "interaction", "all active") %in% names(st$Scenario)))
 
-## Fixed design (efficacy or n_max): every basket ends rejected or at n_max
+## Fixed design with the rule of eBBB (futility_rule = 'none': efficacy or n_max): every basket
+## ends rejected or at n_max
+st$futility_rule <- "none"
 d <- md(st$Recruitment$balanced, "no borrowing", "fixed"); e <- me("no borrowing", d$layout, rep(p1, 12))
 sim <- simulate_trials(rep(c(p0, p1), 6), d, e, n_sim = 4, seed = 3)
 check("fixed design: every basket rejected or at n_max, none stopped for futility",

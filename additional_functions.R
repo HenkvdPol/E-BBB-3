@@ -419,6 +419,47 @@ engine_oneway <- function(grid, pbar, n_max, w_ex = 0.5, hyper = oneway_hyper(gr
 }
 
 ################################################################################
+# A borrowing model fitted separately within groups of baskets (e.g. per therapy)
+################################################################################
+engine_by_group <- function(engine, group, name = NULL){
+  # engine = borrowing model (e.g. engine_oneway) that works for any number of baskets
+  # group = group of every basket, e.g. layout$col: in the platform every column is one
+  #         targeted therapy given to several cancer types (a basket trial), so EXNEX
+  #         borrows between the cancer types of the same therapy only
+  # name = name of the model
+  # The groups are independent given the data: the posterior of a basket only depends on
+  # the data of its own group. The fit is done per group, only for the data states where
+  # a basket of that group needs a posterior.
+  posterior <- function(Y, N, need = NULL, seed = NULL){
+    S <- nrow(Y)
+    K <- ncol(Y)
+    G <- length(engine$grid$theta)
+    if(length(group) != K){
+      stop("one group per basket is needed")
+    }
+    if(is.null(need)){
+      need <- matrix(TRUE, S, K)
+    }
+    lp <- array(NA_real_, c(S, K, G))
+    pex <- matrix(NA_real_, S, K)
+    for(g in unique(group)){
+      k <- which(group == g)
+      i <- which(rowSums(need[, k, drop = FALSE]) > 0)
+      if(!length(i)){
+        next
+      }
+      po <- engine$posterior(Y[i, k, drop = FALSE], N[i, k, drop = FALSE], need[i, k, drop = FALSE], seed)
+      lp[i, k, ] <- po$logpost
+      pex[i, k] <- po$pex
+    }
+    return(list(logpost = lp, pex = pex))
+  }
+
+  return(list(name = if(is.null(name)) paste(engine$name, "per group") else name, grid = engine$grid,
+              engine = engine, group = group, posterior = posterior))
+}
+
+################################################################################
 # eBBB priors: log probability of every grid cell under Beta distributions
 ################################################################################
 beta_cells <- function(grid, a, b){
@@ -1307,6 +1348,7 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
   # One row per (trial, basket)
   out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
                     row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
+                    entry = rep(design$entry, each = S),
                     p_true = rep(p_true, each = S), null = rep(p_true <= grid$p0 + 1e-12, each = S),   # tolerance for rounding
                     reject = as.vector(status == 1), stopped = as.vector(status == 2),
                     open = as.vector(status == 4), n = as.vector(n), y = as.vector(y),
@@ -1429,6 +1471,149 @@ calibrate_beta <- function(n, p0, alpha, a0 = 1, b0 = 1){
 }
 
 ################################################################################
+# Simon's two-stage design: operating characteristics
+################################################################################
+simon_oc <- function(n1, r1, n, r, p){
+  # Simon (1989): stop for futility after n1 patients with at most r1 responses; otherwise
+  # continue to n patients and reject H0: p <= p0 with more than r responses in total.
+  # There is no early stop for efficacy.
+  # p = true response rate(s)
+  # Returns per p: reject = P(reject H0), pet = probability of early termination after
+  # stage 1 and EN = expected number of patients.
+  x1 <- (r1 + 1):n1
+  reject <- vapply(p, function(q){
+    sum(dbinom(x1, n1, q) * pbinom(r - x1, n - n1, q, lower.tail = FALSE))
+  }, numeric(1))
+  pet <- pbinom(r1, n1, p)
+  return(data.frame(p = p, reject = reject, pet = pet, EN = n1 + (1 - pet) * (n - n1)))
+}
+
+################################################################################
+# Simon's two-stage design: all designs with n patients in total
+################################################################################
+simon_candidates <- function(n, p0, p1, alpha){
+  # n = total number of patients; p0, p1 = response rates of H0 and of the alternative
+  # For every stage-1 size n1 and futility bound r1, the smallest critical value r with
+  # type I error <= alpha (the most powerful r for that n1 and r1).
+  # Returns a data frame (n1, r1, n, r, typeI, power, EN0), or NULL if there is none.
+  r <- 0:(n - 1)
+  out <- list()
+  for(n1 in seq_len(n - 1)){
+    x1 <- 0:n1
+    # P(X1 > r1 and X1 + X2 > r): rows r1 = 0, ..., n1 - 1; columns r = 0, ..., n - 1
+    reject_prob <- function(p){
+      joint <- dbinom(x1, n1, p) * outer(x1, r, function(x, rr){pbinom(rr - x, n - n1, p, lower.tail = FALSE)})
+      at_least <- apply(joint, 2, function(v){rev(cumsum(rev(v)))})   # P(X1 >= x1, total > r)
+      return(at_least[-1, , drop = FALSE])
+    }
+    typeI <- reject_prob(p0)
+    typeI[outer(0:(n1 - 1), r, ">")] <- Inf   # the final bound r is at least r1
+    ok <- typeI <= alpha + 1e-12
+    has <- which(rowSums(ok) > 0)
+    if(!length(has)){
+      next
+    }
+    first <- max.col(ok[has, , drop = FALSE], ties.method = "first")
+    r1 <- has - 1
+    out[[length(out) + 1]] <- data.frame(n1 = n1, r1 = r1, n = n, r = r[first],
+                                         typeI = typeI[cbind(has, first)],
+                                         power = reject_prob(p1)[cbind(has, first)],
+                                         EN0 = n1 + (n - n1) * pbinom(r1, n1, p0, lower.tail = FALSE))
+  }
+  if(!length(out)){
+    return(NULL)
+  }
+  return(do.call(rbind, out))
+}
+
+################################################################################
+# Simon's two-stage design: the optimal or minimax design
+################################################################################
+simon_design <- function(p0, p1, alpha, beta, type = "optimal", n_limit = 60){
+  # p0, p1 = response rates of H0 and of the alternative; alpha, beta = error rates
+  # type = 'optimal': the smallest expected sample size under p0, EN(p0), among all designs
+  #        with type I error <= alpha and power >= 1 - beta (Simon 1989);
+  #        'minimax': the smallest maximum sample size n, then the smallest EN(p0)
+  # n_limit = largest total sample size that is searched (all n = 2, ..., n_limit)
+  # Returns a list: n1, r1, n, r, typeI, power, EN0, PET0 (early termination under p0).
+  # Checked against Simon's (1989) table: Additional_files/validation/simon_checks.R.
+  best <- NULL
+  for(n in 2:n_limit){
+    cand <- simon_candidates(n, p0, p1, alpha)
+    if(is.null(cand)){
+      next
+    }
+    cand <- cand[cand$power >= 1 - beta - 1e-12, , drop = FALSE]
+    if(!nrow(cand)){
+      next
+    }
+    b <- cand[which.min(cand$EN0), ]
+    if(type == "minimax"){
+      best <- b
+      break
+    }
+    if(is.null(best) || b$EN0 < best$EN0 - 1e-9){
+      best <- b
+    }
+  }
+  if(is.null(best)){
+    stop("no Simon design with n <= n_limit")
+  }
+  out <- as.list(best)
+  out$PET0 <- pbinom(out$r1, out$n1, p0)
+  out$type <- type
+  return(out)
+}
+
+################################################################################
+# Simulate trials with Simon's two-stage design in every cohort
+################################################################################
+simulate_simon <- function(p_true, design, n_sim, simon, p0, seed = 1){
+  # p_true = true response rates; design = make_design (layout, rate, entry, look_every)
+  # n_sim = number of trials; simon = simon_design (n1, r1, n, r); p0 = null response rate
+  # seed = seed of the outcomes: the same patients as simulate_trials with this seed
+  # Every cohort (basket) uses the same Simon design, without borrowing. It is checked only
+  # when its sample size is sufficient: at the first analysis at which the cohort has n1
+  # patients (stage 1: stop for futility with <= r1 responses) and, if it continues, at the
+  # first analysis with n patients (reject H0 with > r responses). The decisions use exactly
+  # the first n1 and n patients: the cohort pauses recruitment until the stage-1 decision.
+  # Returns the columns of simulate_trials; logE, logEf, prior_mean and rhat are NA.
+  design <- complete_design(design)
+  K <- nrow(design$layout)
+  S <- n_sim
+  set.seed(seed)
+  X <- array(runif(S * K * simon$n) < rep(p_true, each = S), c(S, K, simon$n))
+  y1 <- matrix(as.integer(rowSums(X[, , seq_len(simon$n1), drop = FALSE], dims = 2)), S, K)
+  y_all <- matrix(as.integer(rowSums(X, dims = 2)), S, K)
+
+  # Stage 1 and stage 2 decisions
+  stop1 <- y1 <= simon$r1
+  reject <- !stop1 & y_all > simon$r
+  N <- ifelse(stop1, simon$n1, simon$n)
+  Y <- ifelse(stop1, y1, y_all)
+
+  # Decision time: the first analysis at or after the arrival of the n1-th (n-th) patient
+  look_at <- function(m){
+    t <- design$entry + m / design$rate
+    return(ceiling(t / design$look_every - 1e-9) * design$look_every)
+  }
+  time <- ifelse(stop1, matrix(look_at(simon$n1), S, K, byrow = TRUE), matrix(look_at(simon$n), S, K, byrow = TRUE))
+
+  out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
+                    row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
+                    entry = rep(design$entry, each = S),
+                    p_true = rep(p_true, each = S), null = rep(p_true <= p0 + 1e-12, each = S),
+                    reject = as.vector(reject), stopped = as.vector(stop1), open = FALSE,
+                    n = as.vector(N), y = as.vector(Y), logE = NA_real_, logEf = NA_real_,
+                    time = as.vector(time), post_mean = as.vector(Y / N), p_above = NA_real_,
+                    ci_lo = as.vector(ifelse(Y == 0, 0, qbeta(0.05, Y, N - Y + 1))),   # 90% Clopper-Pearson
+                    ci_hi = as.vector(ifelse(Y == N, 1, qbeta(0.95, Y + 1, N - Y))),
+                    pex = NA_real_, prior_mean = NA_real_, rhat = NA_real_)
+  out$cover <- out$ci_lo <= out$p_true & out$p_true <= out$ci_hi
+  return(out)
+}
+
+################################################################################
 # Simulate trials with a comparator
 ################################################################################
 simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, seed = 1,
@@ -1441,6 +1626,9 @@ simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, 
   # The outcomes are those of simulate_trials with the same seed (its first n_fix
   # patients of every basket), so all models see the same patients.
   # Returns the columns of simulate_trials; logE, logEf, prior_mean and rhat are NA.
+  if(model == "frequentist: Simon two-stage"){
+    stop("Simon's two-stage design is simulated with simulate_simon()")
+  }
   design <- complete_design(design)
   K <- nrow(design$layout)
   S <- n_sim
@@ -1471,6 +1659,7 @@ simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, 
   }
   out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
                     row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
+                    entry = rep(design$entry, each = S),
                     p_true = rep(p_true, each = S), null = rep(p_true <= p0 + 1e-12, each = S),
                     reject = as.vector(reject), stopped = FALSE, open = FALSE,
                     n = as.vector(N), y = as.vector(Y), logE = NA_real_, logEf = NA_real_,
@@ -1560,25 +1749,31 @@ make_comparators <- function(recruitment, models, horizon, seed, separate_proces
 ################################################################################
 make_design <- function(recruitment, model, horizon){
   # recruitment = element of Recruitment (setting.R); model = one of Models
-  # horizon = 'fixed' (efficacy or n_max) or 'open' (no maximum, e-value futility)
-  # Uses the settings p0, p1, alpha, beta, J, L, n_max, n_cap and look_every.
+  # horizon = 'fixed' (efficacy, futility or n_max) or 'open' (no maximum, e-value futility)
+  # Uses the settings p0, p1, alpha, beta, J, L, n_max, n_cap, look_every and futility_rule.
+  # The opening time (entry) of every cohort comes from Recruitment: cohorts that open later
+  # are the treatment arms added to the platform (t_add in setting.R).
   in_trial <- !is.na(recruitment$rate)
   all_cells <- grid_layout(J, L)
   missing <- lapply(which(!in_trial), function(i){c(all_cells$row[i], all_cells$col[i])})
 
-  # Fixed horizon: stop at efficacy (E >= 1/alpha) or at n_max, as in eBBB.
+  # Fixed horizon: stop at efficacy (E >= 1/alpha), at futility (futility_rule = 'evalue':
+  # the futility e-value reaches 1/beta) or at n_max. futility_rule = 'none' is the rule
+  # of eBBB (efficacy or n_max only).
+  if(!futility_rule %in% c("evalue", "none")){
+    stop("futility_rule must be 'evalue' or 'none'")
+  }
   design <- list(layout = grid_layout(J, L, missing = missing), n_max = n_max,
                  rate = recruitment$rate[in_trial], entry = recruitment$entry[in_trial],
-                 look_every = look_every, alpha = alpha, futility = "none")
+                 look_every = look_every, alpha = alpha, futility = futility_rule, p1 = p1, beta = beta)
   if(model == "one-way EXNEX, scaled Beta"){
     design$prior_form <- "beta"
   }
   if(horizon == "open"){
+    # No maximum: the open-ended design always needs the futility e-value.
     design$n_max <- Inf
     design$n_cap <- n_cap
     design$futility <- "evalue"
-    design$p1 <- p1
-    design$beta <- beta
   }
   return(design)
 }
@@ -1589,7 +1784,8 @@ make_design <- function(recruitment, model, horizon){
 make_engine <- function(model, layout, p_true){
   # model = one of Models (setting.R); layout = layout of the trial
   # p_true = true response rates (only used by the oracle)
-  # Uses the settings p0, p1, a0, b0, w_equal, w_col, p_ex, epsilon, tau, twoway_hyper, mcmc.
+  # Uses the settings p0, p1, a0, b0, w_equal, w_col, p_ex, epsilon, tau, twoway_hyper, mcmc
+  # and bayes_exnex (for 'EXNEX').
   grid <- theta_grid(p0)
   pbar <- (p0 + p1) / 2
 
@@ -1609,6 +1805,17 @@ make_engine <- function(model, layout, p_true){
   }
   if(model == "similarity"){
     return(engine_ebbb(grid, layout, "similarity", a0, b0, epsilon = epsilon, tau = tau))
+  }
+
+  # EXNEX of Neuenschwander et al. (2016), the hierarchical model, one basket trial per
+  # therapy (column): the cancer types of the same therapy are exchangeable (EX) or not
+  # (NEX). Same hyperparameters as 'Bayesian: EXNEX' (bayes_exnex). The posterior is
+  # computed at every analysis by numerical integration over (mu, tau) on a grid instead of
+  # MCMC (Additional_files/docs/method-computation-2026-12-07.md).
+  if(model == "EXNEX"){
+    oneway <- engine_oneway(grid, bayes_exnex$nex_p, n_max = 30, w_ex = bayes_exnex$p_ex,
+                            hyper = oneway_hyper(p0, bayes_exnex$mu_sd, bayes_exnex$tau_scale))
+    return(engine_by_group(oneway, layout$col, name = "EXNEX per therapy"))
   }
   if(model == "oracle"){
     q <- list(true = p_true, eff = ifelse(p_true > p0 + 1e-12, p_true, p1), fut = ifelse(p_true < p1, p_true, p0))
@@ -1753,18 +1960,25 @@ summarise_trials <- function(d, by = c("recruitment", "scenario", "engine")){
   # d = combined results (combine_results), one row per trial and basket
   # Returns one row per cell and trial with the number of null and active baskets,
   # false rejections (null baskets rejected), true rejections, missed active baskets
-  # (not rejected), the total sample size and the duration of the trial.
+  # (not rejected), futility stops of null and active baskets, the total sample size, the
+  # patients in null and in active baskets, and the duration of the trial.
   key <- interaction(d[, c(by, "trial")], drop = TRUE, lex.order = TRUE)
   first <- !duplicated(key)
   sums <- rowsum(cbind(null = d$null, active = !d$null, false_rej = d$reject & d$null,
-                       true_rej = d$reject & !d$null, N = d$n), key, reorder = FALSE)
+                       true_rej = d$reject & !d$null, fut_null = d$stopped & d$null,
+                       fut_active = d$stopped & !d$null, N = d$n, N_null = d$n * d$null,
+                       N_active = d$n * !d$null), key, reorder = FALSE)
   out <- d[first, c(by, "trial")]
   out$n_null <- sums[, "null"]
   out$n_active <- sums[, "active"]
   out$false_rej <- sums[, "false_rej"]
   out$true_rej <- sums[, "true_rej"]
   out$missed <- out$n_active - out$true_rej
+  out$fut_null <- sums[, "fut_null"]
+  out$fut_active <- sums[, "fut_active"]
   out$N <- sums[, "N"]
+  out$N_null <- sums[, "N_null"]
+  out$N_active <- sums[, "N_active"]
   out$duration <- as.vector(tapply(d$time, key, max)[as.character(key[first])])
   rownames(out) <- NULL
   return(out)
@@ -1773,19 +1987,25 @@ summarise_trials <- function(d, by = c("recruitment", "scenario", "engine")){
 ################################################################################
 # Results per basket
 ################################################################################
-summarise_baskets <- function(d, by = c("recruitment", "scenario", "engine")){
+summarise_baskets <- function(d, by = c("recruitment", "scenario", "engine"), n_stage1 = NULL){
   # d = output of simulate_trials with the grouping columns 'by'
+  # n_stage1 = stage-1 cohort size (n1 of Simon's design): 'expanded' is the share of trials
+  #            in which the cohort enrolled more than n_stage1 patients (NA without it)
+  # reject = type I error (null basket) or power (active basket); type II = 1 - power.
   g <- interaction(d[, c(by, "basket")], drop = TRUE, lex.order = TRUE)
 
   one_basket <- function(x){
     rej <- mean(x$reject)
     out <- data.frame(x[1, c(by, "basket", "row", "col", "p_true", "null")],
+                      entry = if(is.null(x$entry)) NA else x$entry[1],
                       trials = nrow(x),
                       reject = rej,
                       reject_se = sqrt(rej * (1 - rej) / nrow(x)),
                       stopped = mean(x$stopped),
                       open = if(is.null(x$open)) NA else mean(x$open),
+                      expanded = if(is.null(n_stage1)) NA else mean(x$n > n_stage1),
                       n_mean = mean(x$n),
+                      n_se = sd(x$n) / sqrt(nrow(x)),
                       time_mean = mean(x$time),
                       post_bias = mean(x$post_mean - x$p_true),
                       cover90 = mean(x$cover),
@@ -1805,8 +2025,11 @@ summarise_baskets <- function(d, by = c("recruitment", "scenario", "engine")){
 ################################################################################
 # Results per platform: per-basket type I error, FWER, power and sample size
 ################################################################################
-summarise_platform <- function(d, by = c("recruitment", "scenario", "engine")){
+summarise_platform <- function(d, by = c("recruitment", "scenario", "engine"), n_stage1 = NULL){
   # d = output of simulate_trials with the grouping columns 'by'
+  # n_stage1 = stage-1 cohort size for the share of expanded cohorts (NA without it)
+  # The main statistics are the type I error per null basket, the type II error and power
+  # per active basket, and the sample size per cohort. The FWER is kept as a statistic.
   g <- interaction(d[, by], drop = TRUE, lex.order = TRUE)
 
   one_platform <- function(x){
@@ -1825,7 +2048,14 @@ summarise_platform <- function(d, by = c("recruitment", "scenario", "engine")){
       typeI_basket_mean = mean(typeI),
       FWER = if(nrow(nul)) mean(vapply(tr, function(t){any(t$reject & t$null)}, TRUE)) else NA,
       power_basket_mean = if(nrow(alt)) mean(alt$reject) else NA,
+      typeII_basket_mean = if(nrow(alt)) 1 - mean(alt$reject) else NA,
       power_any = if(nrow(alt)) mean(vapply(tr, function(t){any(t$reject & !t$null)}, TRUE)) else NA,
+      n_null_mean = if(nrow(nul)) mean(nul$n) else NA,
+      n_active_mean = if(nrow(alt)) mean(alt$n) else NA,
+      futility_null = if(nrow(nul)) mean(nul$stopped) else NA,
+      futility_active = if(nrow(alt)) mean(alt$stopped) else NA,
+      expanded_null = if(nrow(nul) && !is.null(n_stage1)) mean(nul$n > n_stage1) else NA,
+      expanded_active = if(nrow(alt) && !is.null(n_stage1)) mean(alt$n > n_stage1) else NA,
       all_correct = mean(vapply(tr, function(t){all(t$reject == !t$null)}, TRUE)),
       open_any = if(is.null(x$open)) NA else mean(vapply(tr, function(t){any(t$open)}, TRUE)),
       N_mean = mean(vapply(tr, function(t){sum(t$n)}, 0)),

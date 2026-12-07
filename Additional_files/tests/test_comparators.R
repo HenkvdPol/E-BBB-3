@@ -75,7 +75,7 @@ stt$n_calibration <- 200
 mc <- make_comparator; environment(mc) <- stt; md <- make_design; environment(md) <- stt
 rec <- stt$Recruitment$unbalanced; inn <- !is.na(rec$rate)
 d <- md(rec, "Bayesian: EXNEX", "fixed")
-for (m in stt$Models[comparator_type(stt$Models) != "e-value"]) {
+for (m in setdiff(stt$Models[comparator_type(stt$Models) != "e-value"], "frequentist: Simon two-stage")) {
   cp <- if (comparator_type(m) == "Bayesian") mc(m, d$layout, 1) else list(threshold = NULL, post = NULL)
   r <- simulate_comparator(stt$Scenario[["strong heterogeneity"]][inn], d, m, 3, stt$n_fixed, stt$p0, stt$alpha,
                            seed = 2, threshold = cp$threshold, post = cp$post)
