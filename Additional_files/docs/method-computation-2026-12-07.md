@@ -1,0 +1,153 @@
+# How every method is computed, and is EX/NEX simplified? (2026-12-07)
+
+**Question (researcher).** The simulation is quite fast. Is EX/NEX simplified? It should use MCMC at every iteration,
+which should take long with 2000 resamples. Check how every method is computed and validate it.
+
+**Script.** `Rscript Additional_files/validation/method_computation_checks.R` (about 25 min on 2 cores; `--quick`
+leaves out D and E; `--skip-A` reuses the saved section A). Results in `Additional_files/validation/results/`:
+`method_computation_checks.csv` (every check), `method_computation_fits.csv` (section A),
+`method_computation_states.csv` (B–D) and `method_computation_paths.csv` (E). Run time estimate:
+`validation/timing_platform.R` (`timing_platform_*.csv`).
+
+## Short answer
+
+1. **Yes, the e-value method `EX/NEX` is a simplification.** It is the *conjugate* EX/NEX of eBBB: a mixture of two Beta
+   priors per basket. EX pools the raw data of the other cohorts of the same therapy (column) at weight 1; NEX is the
+   basket's own data. There is no hierarchical model, so no μ or τ. Its posterior is exact in closed form, which is why
+   it needs no MCMC and takes seconds.
+   * It differs clearly from the hierarchical EXNEX of Neuenschwander et al. (2016). For the same data, P(p > p0 | data)
+     differed by up to 0.39 (one active cohort among three null ones) and 0.47 (early data) (section B).
+2. **The hierarchical model is now in the study as the new e-value method `EXNEX`.** It is Neuenschwander's one-way
+   EXNEX, fitted separately per therapy (a basket trial in the platform), with the hyperparameters of `bayes_exnex`.
+   * It is refitted at every analysis by numerical integration over a (μ, τ) grid instead of MCMC.
+   * This is the same posterior that MCMC targets, without Monte Carlo error. It agrees with JAGS within Monte Carlo
+     error (section C).
+   * With a new JAGS fit at every analysis, it gives the same e-values: median |Δ log factor| 0.003 per block,
+     largest |Δ log E| 0.09 at the end, the same decisions in 24 of 24 cohorts (section E).
+3. **The two-way EX/NEX does run MCMC at every analysis**, for every distinct platform data state of every trial
+   (section A). It is fast because the sampler is vectorised and Rao–Blackwellised:
+   * all data states and chains of an analysis are sampled together (150 states per batch) in one loop of
+     2 × (500 + 1000) iterations;
+   * the cohort-level θ and the EX indicator are summed out on the grid.
+   At R = 60 and analyses every time unit, one balanced cell ran 51 fits and **2,680 MCMC runs of 3,000 iterations
+   (8.0 million iterations)**. At R = 2000 that is about 90,000 MCMC runs per cell. Against JAGS at every analysis it
+   gives the same decisions in 23 of 24 cohorts; the one difference is a cohort ending at log E = 3.11 (production)
+   against 2.99 (JAGS), with log 20 = 3.00 (section E).
+4. **Nothing is skipped:** every e-value method is refitted after every analysis (fits = analyses in all 8 models,
+   section A). Trials with identical data share a fit, but at R = 60 still 89–97% of the data states per fit are
+   distinct, so this saves little.
+5. **The run time grows ~5× with one time unit between analyses.** For the fixed design at R = 2000: about
+   **40 CPU hours**, two-way EX/NEX 33 h, EXNEX 4 h. That is about 5 hours of wall time on 8 cores, and the longest cell
+   takes about 2.2 h (two-way, unbalanced, all active). See "Run time" below. The open-ended design would take much
+   longer at this interval.
+
+## Every method: model, computation, refit and check
+
+| Method | Model | Computation | Refit at every analysis | MCMC | Checked against |
+|---|---|---|---|---|---|
+| E-value \| no borrowing | Beta(1, 1) and own data | closed form (Beta on the grid) | yes | no (not needed) | closed forms (`test_ebbb.R`, audit A) |
+| E-value \| power, equal / power, column | Beta with the neighbours' data at fixed weights | closed form | yes | no | closed forms |
+| E-value \| EX/NEX (conjugate, eBBB) | mixture of EX = Beta(1 + column data) and NEX = Beta(1, 1), both updated with own data | closed form: exact mixture weights from beta-binomial likelihoods | yes | no | JAGS of the same model (B); eBBB's closed forms (2e-4, `ebbb-alignment.md`) |
+| E-value \| EXNEX (hierarchical, **new**) | Neuenschwander et al. (2016) per therapy: EX logit p ~ N(μ, τ²), μ ~ N(logit p0, 10²), τ ~ HN(1); NEX N(logit 0.2, 2.5²); P(EX) = 0.5 | quadrature over 81 × 40 (μ, τ) points; θ and δ summed out on the grid | yes | no (equivalent, exact up to the grid) | JAGS (C), JAGS at every analysis (E) |
+| E-value \| similarity | Beta with JSD-weighted data | closed form (JSD by a 200-point rule) | yes | no | eBBB's closed forms |
+| E-value \| two-way EX/NEX | logit p = μ + a(type) + b(therapy) + ε (EX), or NEX; eBBB's hyperparameters | Metropolis-within-Gibbs for (μ, a, b, σ's), 2 chains × (500 + 1000), θ Rao–Blackwellised on the grid | yes | **yes**, every distinct data state | JAGS (D, `two-way-validation.md`), JAGS at every analysis (E) |
+| E-value \| oracle | point mass at the true rate (p1 for a null cohort) | exact | yes (constant) | no | closed forms |
+| Frequentist \| binomial test | exact binomial at n = 30 | exact | one analysis | no | hand (audit B) |
+| Frequentist \| Simon two-stage (**new**) | Simon's optimal 1/10, 5/29 per cohort | exact | at n1 and n | no | Simon (1989) table (`test_platform.R`, `legacy/checks/simon_check.R`), exact OC |
+| Bayesian \| no borrowing | Beta(1, 1) at n = 30 | closed form | one analysis | no | equal to the binomial test |
+| Bayesian \| EXNEX (all cohorts) | one-way EXNEX of all 11–12 cohorts at n = 30 | quadrature over (μ, τ) | one analysis | no | JAGS (C) |
+
+## What the checks found
+
+**A. Accounting** (balanced, mixed active and null, R = 20 and 60, `method_computation_fits.csv`).
+
+| | analyses every 5 time units | every time unit |
+|---|---|---|
+| fits per cell (all 8 e-value methods) | 11 | 51 |
+| two-way MCMC runs at R = 60 (iterations) | 582 (1.7 M) | 2,680 (8.0 M) |
+| distinct data states per fit / trials | 0.97 | 0.89 |
+| two-way minutes per cell at R = 2000 (here, 2 cores) | 12.7 | 64.5 |
+| EXNEX minutes per cell at R = 2000 | 2.0 | 8.4 |
+
+**B. Conjugate EX/NEX (eBBB).** Six data states of one therapy with 4 cancer types, including an empty new cohort.
+* **Production against JAGS of the same conjugate model:** every summary is within 4 Monte Carlo SE of JAGS plus a grid
+  tolerance. The largest differences: P(EX) 0.009, restricted mean 0.007.
+* **Against the hierarchical EXNEX, the largest difference of P(p > p0 | data) per state:**
+  * null 0.12; one active 0.39; all active 0.00; heterogeneous 0.33; early 0.47; a new arm 0.19.
+  * In other words, the conjugate EX/NEX is a different (simpler) model, not an approximation of EXNEX.
+
+**C. Hierarchical EXNEX by quadrature against JAGS** (4 chains × 25,000).
+* Within 4 Monte Carlo SE plus grid tolerance for every summary, every basket and every state. The largest
+  differences: restricted mean 0.003; P(EX) 0.010; log factor 2/5 0.017.
+* The 12-cohort comparator `Bayesian: EXNEX`: P(p > p0) within 0.002 of JAGS.
+* **Prior truncation (a specification point, not a computation error).** The quadrature grid truncates μ to [-8, 4]
+  and τ to [0, 4]. With μ ~ N(logit 0.1, 10²) about half of the prior mass of μ lies outside [-8, 4]. Against JAGS
+  with untruncated priors, the restricted mean differs by up to 0.034 and P(p > p0) by up to 0.054, in the early and
+  heterogeneous states. This affects both the e-value EXNEX and the `Bayesian: EXNEX` comparator. Decision needed:
+  see "Open points".
+
+**D. Two-way EX/NEX against JAGS, current code** (4 chains × 25,000), two states including an empty new therapy.
+* The largest differences: restricted mean 0.010; P(p > p0) 0.026; log factor 2/5 0.020.
+* This is consistent with the earlier validation (`two-way-validation.md`), whose differences were explained by the
+  production sampler's Monte Carlo error.
+
+**E. MCMC at every analysis.** Two simulated platforms; at every analysis a new JAGS fit (2 × 5,000) to the same data,
+restricted to (p0, 1] (framework eq. mc). For each block, the factor of the same block is recomputed.
+
+| | blocks | median \|Δ log factor\| | 95th percentile | final \|Δ log E\| (largest) | same decision |
+|---|---|---|---|---|---|
+| EXNEX | 399 | 0.003 | 0.020 | 0.09 | 24 of 24 |
+| two-way EX/NEX | 383 | 0.005 | 0.034 | 0.16 | 23 of 24 (3.11 vs 2.99 at log 20 = 3.00) |
+
+## Run time of the platform study (look_every = 1)
+
+The cost of a model is a + b × (data states) per fit (section A). The number of fits and states per cell is
+counted for every recruitment design and scenario with no borrowing. The estimate is at R = 2000, fixed design, on this
+2-core computer (`timing_platform_total.csv`).
+
+| Method | balanced (CPU h) | unbalanced (CPU h) |
+|---|---|---|
+| two-way EX/NEX | 11.4 | 21.9 |
+| EXNEX | 1.5 | 2.8 |
+| similarity | 0.6 | 1.1 |
+| the other five e-value methods | 0.4 | 0.5 |
+| **total** | **13.9** | **26.2** |
+
+* **The unbalanced design** has 141 analyses per cell, against 51 for the balanced one, because cohort T4-B3
+  (rate 0.25) opens at t_add = 20 and can run to t = 140.
+* **Wall time:** about 5 h on 8 cores, if the cells are started longest first. Ask the cluster for at least 12 h.
+* **The open-ended design** at look_every = 1 runs up to n_cap / rate analyses (600 for the 0.25 cohort). That is
+  probably more than 100 CPU hours. Keep `look_every = 5` there, or lower `n_cap`, unless it is needed.
+
+## The papers, re-read
+
+* **Neuenschwander et al. (2016).** EXNEX is hierarchical: EX logit p ~ N(μ, τ²) with priors on μ and τ, NEX a
+  weakly informative prior per stratum. In their simulation study, NEX is N(logit 0.2, 2.5²), which is exactly our
+  unit-information NEX at p̄ = 0.2. They use two EX components (μ ~ N(logit 0.1, 3.18²) and N(logit 0.3, 1.94²)) with
+  weights 0.25, 0.25, 0.5. We use one EX component with μ ~ N(logit p0, 10²) and weight 0.5. Computation in their paper
+  and in `bhmbasket` is MCMC; for one-way EXNEX, quadrature over (μ, τ) computes the same posterior without
+  Monte Carlo error.
+* **eBBB (T. Jacobs).** Its `exnex_prior` is the conjugate simplification described above; its two-way model is
+  fitted with Stan every 5 platform outcomes. Our two-way grid sampler replaces that Stan fit; our conjugate EX/NEX
+  equals eBBB's within 2e-4 (`ebbb-alignment.md`).
+* **Zhou and Ji (2021, RoBoT).** Their EXNEX comparison uses μ0 ~ N(0, 5), σ0² ~ TrN(0, 100) on (0.001, ∞), NEX
+  N(logit q0, 1/0.15), a two-stage design with an interim futility rule, and rjags (10,000 iterations after 5,000
+  burn-in). Our `Bayesian: EXNEX` has other hyperparameters, one analysis at n = 30 and no interim analysis. It is
+  "an EXNEX comparator as in the comparisons of Zhou and Ji", not their exact specification.
+* **Daniells et al. (2025, adding baskets to an EXNEX trial).** With posterior-probability decisions, the type I
+  error of new baskets can be badly inflated (up to about 30% under global-null calibration in one of their
+  scenarios). The e-value guarantee holds for added cohorts by construction; the exact checks for an added arm next
+  to extreme neighbours are in `platform_definition_checks.R` (D9).
+
+## Open points (for decision)
+
+1. **The μ prior of EXNEX.** μ ~ N(logit p0, 10²) on a grid truncated to [-8, 4] is effectively a flat prior on
+   [-8, 4]. Options:
+   * keep it as is, and describe it as such;
+   * use Neuenschwander's μ ~ N(logit 0.1, 3.18²), which is barely truncated;
+   * widen the grid.
+   The comparator `Bayesian: EXNEX` and its calibrated γ change with this choice.
+2. **`Bayesian: EXNEX` pools all therapies.** In the platform reading, EXNEX belongs within a therapy (a basket trial),
+   like the new e-value `EXNEX`. The `engine_by_group()` function would allow a per-therapy comparator.
+3. **Keep or drop the conjugate EX/NEX.** It is eBBB's method (kept for the comparison with eBBB), now labelled
+   "conjugate (eBBB)" in the figures.

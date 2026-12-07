@@ -62,9 +62,18 @@ Link the previous paragraph (methodological benefits of using e-variables) to ge
 
 \section{Setup}\label{sec:setup}
 
+\begin{definition}[Platform trial]\label{def:platform}
+Basket trials evaluate a single targeted therapy across multiple cancer types that share the same molecular alteration, whereas umbrella trials test different targeted therapies within a single cancer type by assigning patients to treatment arms based on distinct molecular subtypes.
+Platform trials extend these concepts through an adaptive framework that can simultaneously evaluate multiple therapies administered on different biomarkers and dynamically add, modify, or discontinue treatment arms as evidence emerges, and typically also introduces a statistical model that allows expanding cohorts with response whereas cohorts without effect can be closed early.
+\end{definition}
+
 We consider baskets arranged in a two-way grid with row levels $j = 1,\dots,J$ and column levels $l = 1,\dots,L$.
-In our application, the rows are tumour types and the columns are biomarker groups \textcolor{orange}{True?}
-A basket is $c = (j,l) \in \C \subseteq [J]\times[L]$.
+In our application, the rows are cancer (tumour) types and the columns are biomarker groups, and every biomarker group $l$ is treated with its own matched targeted therapy.
+A column is then a basket trial and a row an umbrella trial in the sense of Definition~\ref{def:platform}.
+A basket (cohort) is $c = (j,l) \in \C \subseteq [J]\times[L]$.
+Cohorts may open at different times, for example when a new therapy is added to the platform, and may be closed at any analysis.
+We keep one hypothesis test per basket (Equation~\ref{eq:hypotheses}).
+
 We consider the sequence of patients $i = 1, 2, \dots$ ordered by the time at which their outcome is observed.
 The $i$-th patient belongs to basket $c_i \in \C$ and has outcome $Y_i \in \{0,1\}$, where $Y_i = 1$ denotes a response.
 
@@ -213,6 +222,14 @@ Since $p_0<p_1$, every response rate lies above $p_0$ or below $p_1$.
 If $p_c$ is constant and the priors concentrate around it, at least one of the two processes therefore grows, and the basket stops after finitely many patients with probability one.
 In that case $P(\text{reject } H_{0,c}) \ge 1-\beta$ whenever $p_c \ge p_1$: a power guarantee without a maximum sample size.
 Response rates between $p_0$ and $p_1$ may end in either decision.
+\end{remark}
+
+\begin{remark}[Adding, expanding and closing cohorts]\label{rem:platform}
+The guarantees of Propositions~\ref{prop:validity} and~\ref{prop:futility} hold for every cohort of a platform in the sense of Definition~\ref{def:platform}.
+A cohort that opens later, for example the cohorts of a therapy added at time $t_{\mathrm{add}}$, has no block before its first patient; its first prior is fitted to the platform data available at that time, so it is determined by the history and frozen for its first block.
+Expanding a cohort with response, or closing a cohort for futility, for efficacy or for any other reason, is a decision to continue or to stop sampling based on the history, that is, optional continuation or optional stopping.
+None of these choices affects the type I error bound per cohort; they only change power and sample size.
+In the simulation (\texttt{setting.R}), the cohorts of the third therapy open at $t_{\mathrm{add}}$, interim analyses take place every time unit, and every e-value cohort stops at efficacy ($E_c \ge 1/\alpha$), at futility ($E^{f}_c \ge 1/\beta$) or at $n_{\max}$.
 \end{remark}
 
 \begin{remark}[Computational approximation]

@@ -1,4 +1,20 @@
-# CURRENT: verify isolated runs and corrected reporting (2026-11-30)
+# CURRENT: run the platform study (2026-12-07)
+
+The platform update is described in `docs/platform-definition.md` and `docs/method-computation-2026-12-07.md`
+(PROJECT_HISTORY entry of 2026-12-07). The study now has 8 e-value methods and 4 comparators (264 cells per horizon),
+analyses every time unit, futility in the fixed design and therapy 3 added at `t_add = 20`.
+
+Next:
+1. Researcher's decisions: the μ prior of EXNEX (`bayes_exnex$mu_sd` with the [-8, 4] grid), per-therapy
+   `Bayesian: EXNEX`, keep or drop the conjugate `EX/NEX`.
+2. Run the fixed design on the cluster (`R = 2000`): estimated 40 CPU hours, about 5 h on 8 cores. Use
+   `look_every = 5` or a smaller `n_cap` for the open design unless it is needed.
+3. After the run: `Rscript create_plots.R fixed`; `fig_main_<recruitment>` and `table_<recruitment>.tex` are the
+   main results (type I, type II, power, n per cohort). The FWER stays in `statistics_<recruitment>.csv`.
+
+---
+
+# Earlier: verify isolated runs and corrected reporting (2026-11-30)
 
 Work from the current checkout of `HenkvdPol/E-BBB-3`. The sections below this CURRENT
 section are historical records, including old branch names, paths, scope and approval

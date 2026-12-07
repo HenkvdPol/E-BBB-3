@@ -1,4 +1,10 @@
-# The methods, explained (2026-11-30)
+# The methods, explained (2026-11-30; platform update 2026-12-07)
+
+**Update 2026-12-07.** The grid is now read as a platform (`docs/platform-definition.md`): rows are cancer types,
+columns are biomarker groups each with its own targeted therapy, so a column is a basket trial and a row an umbrella
+trial. Two methods were added: the hierarchical **EXNEX** e-value method (per therapy) and the **Simon two-stage**
+comparator. The fixed design now also stops e-value cohorts for futility, and analyses take place every time unit.
+How every method is computed, and the checks against MCMC: `docs/method-computation-2026-12-07.md`.
 
 ## Overview
 
@@ -49,7 +55,7 @@ the same posterior restricted to p < p1. A basket stops for futility when that e
 For a basket whose conditional response probability is at least p1, the probability of such a futility stop is at
 most beta. This does not guarantee 80% rejection by the simulation cap; baskets still open at `n_cap` are unresolved.
 
-## The seven priors (bets)
+## The priors (bets)
 
 The grid has 4 tumour types (rows, T1–T4) and 3 biomarker groups (columns, B1–B3). "Data" means the responses y and
 patients n so far. All Beta priors start from Beta(1, 1), i.e. uniform.
@@ -59,7 +65,8 @@ patients n so far. All Beta priors start from Beta(1, 1), i.e. uniform.
 | `no borrowing` | No borrowing | nothing | Beta(1 + y, 1 + n − y): the basket's own data only. This is the reference. |
 | `power, equal` | Power prior: tumour type + biomarker | same tumour type **and** same biomarker group | The neighbours' responses and non-responses are added to the basket's own, at half weight (0.5). |
 | `power, column` | Power prior: biomarker group | same biomarker group only | The data of the same biomarker group are added at full weight (1). This assumes the biomarker drives the response. |
-| `EX/NEX` | EX/NEX: biomarker group | same biomarker group, if the basket fits | A mixture of two bets: EX (as "power, column") and NEX (as "no borrowing"), each with prior probability 0.5. The weights are updated by how well each explains the basket's own data, so a basket that looks different stops borrowing. |
+| `EX/NEX` | EX/NEX, conjugate (eBBB): therapy | same biomarker group (therapy), if the basket fits | A mixture of two bets: EX (as "power, column") and NEX (as "no borrowing"), each with prior probability 0.5. The weights are updated by how well each explains the basket's own data, so a basket that looks different stops borrowing. **A simplification of EXNEX:** there is no hierarchical model (no μ, τ); EX pools the other cohorts' raw data at weight 1. Closed form, so no MCMC is needed. |
+| `EXNEX` | EXNEX (hierarchical): therapy | the other cancer types of the same therapy | The EXNEX model of Neuenschwander et al. (2016), fitted separately per therapy (column): EX logit p ~ N(μ, τ²) with μ ~ N(logit p0, 10²), τ ~ HN(1); NEX logit p ~ N(logit 0.2, 2.5²); P(EX) = 0.5 (`bayes_exnex`). Refitted at every analysis by numerical integration over a (μ, τ) grid; agrees with JAGS. |
 | `similarity` | Similarity weights (JSD) | every other basket, by similarity | Each other basket's data are added with weight (1 − JSD)². JSD is the Jensen–Shannon divergence between the two baskets' own Beta posteriors: 0 if they look identical, 1 if completely different. Weights below 0.3 are set to 0. Baskets that *look* alike are pooled, whatever their row or column. |
 | `two-way EX/NEX` | Two-way EX/NEX | tumour type **and** biomarker, as a model | A hierarchical model on the logit scale (details below). Fitted by MCMC on a grid. This is our own model; it replaces the Stan fit of eBBB. |
 | `oracle` | Oracle (true rate) | the truth | Bets exactly on the true rate of an active basket, and on p1 for a null basket. This truth-informed benchmark is unavailable in practice and is not an upper bound on finite-horizon power. |
@@ -88,6 +95,7 @@ They use the same patients as the e-value methods: the first 30 of every basket,
 | Name in the code | Name in the figures | Decision at 30 patients per basket |
 |---|---|---|
 | `frequentist: binomial test` | Frequentist \| Exact binomial test | One-sided exact binomial test of H0: p ≤ p0 at α = 0.05, per basket. It rejects from 7 of 30 responses; the exact type I error is 2.6%. |
+| `frequentist: Simon two-stage` | Frequentist \| Simon two-stage (1/10, 5/29) | **Not one analysis at 30:** Simon's (1989) optimal design for p0 = 0.1, p1 = 0.3, α = 0.05, β = 0.2, the same in every cohort. After 10 patients: stop for futility with ≤ 1 response; otherwise continue to 29 and reject with > 5 responses. Checked only when the cohort has 10 (and 29) patients. Exact type I 4.7%, power 80.5%, E[n \| p0] = 15.0. |
 | `Bayesian: no borrowing` | Bayesian \| No borrowing, Beta(1, 1) | Posterior Beta(1 + y, 1 + 30 − y) per basket. It rejects when P(p > p0 \| data) > γ. |
 | `Bayesian: EXNEX` | Bayesian \| EXNEX | EXNEX model (Neuenschwander et al., 2016) of all baskets at once, as compared in Zhou and Ji (2021, RoBoT, *Biostatistics* 22:897–912, PMID 32061093). It rejects when P(p > p0 \| data) > γ. |
 

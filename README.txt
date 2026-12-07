@@ -2,19 +2,36 @@ E-BBB-3: anytime-valid e-values with Bayesian borrowing for basket trials
 =========================================================================
 
 The method is described in Additional_files/framework.pdf (the lead document) and
-summarised in setup.pdf. For the seven e-value methods, at each analysis a
+summarised in setup.pdf. For the eight e-value methods, at each analysis a
 Bayesian borrowing model is fitted to all baskets, its posterior is restricted to
 (p0, 1] and frozen as the prior of the next block of patients. The type I error is at
 most alpha per basket, whether or not the borrowing model is right, at any time, and
 also without a maximum sample size. This assumes the conditional Bernoulli null
-described in the framework. Three fixed-sample comparators use separate decision rules.
+described in the framework. Four comparators use separate decision rules.
+
+The platform (2026-12-07; Additional_files/docs/platform-definition.md). Basket trials
+evaluate a single targeted therapy across multiple cancer types that share the same
+molecular alteration, whereas umbrella trials test different targeted therapies within a
+single cancer type by assigning patients to treatment arms based on distinct molecular
+subtypes. Platform trials extend these concepts through an adaptive framework that can
+simultaneously evaluate multiple therapies administered on different biomarkers and
+dynamically add, modify, or discontinue treatment arms as evidence emerges, and typically
+also introduces a statistical model that allows expanding cohorts with response whereas
+cohorts without effect can be closed early. In the simulation: rows = cancer types,
+columns = biomarker groups each with its own targeted therapy (a column is a basket trial,
+a row an umbrella trial); therapy 3 is added at t_add = 20; interim analyses every time
+unit (look_every = 1); every e-value cohort stops at efficacy (E >= 20), futility
+(E^f >= 5) or n_max = 30. The test is still one hypothesis per basket (framework.tex).
+Checks: Additional_files/validation/platform_definition_checks.R.
 
 
 Files
 -----
-setting.R               All settings: p0, p1, alpha, beta, n_max, the 4 x 3 grid of
-                        baskets, recruitment designs, scenarios, borrowing models (priors
-                        of eBBB and the two-way EX/NEX) and their parameters, R, seeds.
+setting.R               All settings: p0, p1, alpha, beta, futility_rule, n_max, look_every
+                        (time between analyses: 1 time unit), the 4 x 3 grid of cohorts,
+                        t_add (time at which therapy 3 is added), recruitment designs,
+                        scenarios, the methods (Models), the borrowing models and their
+                        parameters, simon_type, R, seeds.
 simulate.R              Runs the simulation. Every simulation cell (recruitment design x
                         scenario x method) is one call of genSim(). Each run has its own
                         Result/<horizon>/<run_id>/ folder. It contains one compressed
@@ -24,13 +41,17 @@ simulate.R              Runs the simulation. Every simulation cell (recruitment 
                         keep_cell_files = FALSE removes them after successful consolidation;
                         TRUE retains them. Run metadata is stored once, not in every row.
 create_plots.R          Figures and tables from a selected completed run, using its saved
-                        settings even if setting.R has since changed. Per
-                        recruitment design: Figures/fig_baskets_<recruitment> (rejection
-                        rate per basket, mean +/- 2 SE, all scenarios),
-                        Figures/fig_tradeoff_<recruitment> (mean power against expected
-                        total sample size) and Tables/table_<recruitment>.csv/.tex (per
-                        scenario and model: type I error per null basket, FWER, power and
-                        total sample size, each as mean [mean - 2 SE, mean + 2 SE]).
+                        settings even if setting.R has since changed. The main results are
+                        the type I error, the type II error and power, and the sample size
+                        per cohort; the FWER is still computed but not shown. Per
+                        recruitment design: Figures/fig_main_<recruitment> (type I error,
+                        power and sample size per null and active cohort, all scenarios),
+                        fig_baskets (rejection rate per basket), fig_samplesize (mean
+                        sample size per basket), fig_tradeoff (power against mean sample
+                        size per cohort); Tables/table_<recruitment>.csv/.tex (type I
+                        error, type II error, power, n per null and per active cohort, each
+                        as mean [mean - 2 SE, mean + 2 SE]), samplesize_<recruitment>.csv
+                        (per basket) and statistics_<recruitment>.csv (all, FWER included).
 additional_functions.R  All functions used by simulate.R and create_plots.R:
                           Part 1  the e-value (priors on (p0, 1], block factor, futility);
                           Part 2  borrowing models: the priors of eBBB (no borrowing,
@@ -85,8 +106,9 @@ Rscript create_plots.R open 2000 2026         old cell files for this exact R an
 Legacy result data are read without replacing or consolidating the original files.
 They have no saved run settings; use the matching historical setting.R when plotting them.
 
-horizon 'fixed': a basket stops when it is rejected (E >= 1/alpha) or at n_max = 30
-                 patients, as in eBBB.
+horizon 'fixed': a basket stops when it is rejected (E >= 1/alpha), when its futility
+                 e-value reaches 1/beta (futility_rule = 'evalue') or at n_max = 30
+                 patients. futility_rule = 'none' gives the rule of eBBB.
 horizon 'open' : no maximum sample size; a basket stops when it is rejected or when the
                  futility e-value (testing p >= p1) reaches 1/beta. n_cap = 150 only ends
                  the computation; baskets still recruiting there are reported as 'open'.
@@ -101,15 +123,19 @@ process therefore calibrates the comparators in a separate process (test:
 Additional_files/tests/fork_safety.R).
 
 Methods (Models in setting.R; delete a line to leave a method out):
-  A. seven e-value methods: sequential, reject when E >= 1/alpha; they only differ in the
-     prior the e-value bets with (no borrowing, power priors, EX/NEX, similarity, two-way
-     EX/NEX, oracle). Type I error per basket <= alpha in every scenario.
-     The oracle is a truth-informed benchmark, not an upper bound on finite-sample power.
-  B. three comparators, NOT e-values: one analysis per basket at n_fixed = 30 patients:
-     'frequentist: binomial test' (exact one-sided binomial test at alpha),
-     'Bayesian: no borrowing' and 'Bayesian: EXNEX' (Zhou and Ji 2021, RoBoT): reject when
-     P(p > p0 | data) > gamma, gamma calibrated in the global null (thresholds.csv) or set
-     by hand (bayes_threshold).
+  A. eight e-value methods: sequential, reject when E >= 1/alpha; they only differ in the
+     prior the e-value bets with (no borrowing, power priors, the conjugate EX/NEX of eBBB,
+     the hierarchical EXNEX per therapy, similarity, two-way EX/NEX, oracle). Type I error
+     per basket <= alpha in every scenario. The oracle is a truth-informed benchmark, not an
+     upper bound on finite-sample power. How each is computed (closed form, quadrature or
+     MCMC at every analysis): Additional_files/docs/method-computation-2026-12-07.md.
+  B. four comparators, NOT e-values:
+     'frequentist: binomial test' (exact one-sided binomial test at alpha, n_fixed = 30),
+     'frequentist: Simon two-stage' (Simon's optimal design, 1/10 then 5/29, the same in
+     every cohort, checked only when the cohort reaches 10 and 29 patients),
+     'Bayesian: no borrowing' and 'Bayesian: EXNEX' (Zhou and Ji 2021, RoBoT): one analysis
+     at n_fixed = 30, reject when P(p > p0 | data) > gamma, gamma calibrated in the global
+     null (thresholds.csv) or set by hand (bayes_threshold).
 The calibrated no-borrowing Bayesian and exact binomial tests make the same decisions
 and decide at each basket's own 30th patient. EXNEX uses all baskets together at the last
 basket's 30th patient. Its threshold is empirically calibrated under the global null;
@@ -118,8 +144,9 @@ the comparator priors nor their thresholds and do not address that mixed-scenari
 In the figures and tables every name starts with its type ("E-value |", "Frequentist |",
 "Bayesian |"). See Additional_files/docs/borrowing-methods.md.
 The researcher completed the earlier open-ended run (R = 2000, seed 2026, seven e-value
-methods; about 20 CPU hours). The 220-cell study with all ten methods still needs completed
-runs for both horizons. The earlier timing pilot excludes the later comparator work;
+methods; about 20 CPU hours). The platform study (2026-12-07: 2 x 11 x 12 = 264 cells,
+look_every = 1, futility, therapy 3 added at t_add) still needs completed runs; its run
+time is estimated in Additional_files/docs/method-computation-2026-12-07.md. The earlier timing pilot excludes the later comparator work;
 see Additional_files/docs/timing-pilot.md. The existing deck shows the earlier run only.
 
 Tests and validation:
@@ -129,6 +156,8 @@ Rscript Additional_files/validation/open_ended_feasibility.R   exact open-ended 
 Rscript Additional_files/validation/twoway_validation.R        two-way engine vs references (30 min)
 Rscript Additional_files/validation/twoway_ebbb_hyper.R        two-way, eBBB hyperparameters, vs JAGS
 Rscript Additional_files/validation/timing_pilot.R             run time of the study (20 trials per cell)
+Rscript Additional_files/validation/method_computation_checks.R  how every method is computed; vs JAGS (25 min)
+Rscript Additional_files/validation/platform_definition_checks.R the platform definition, part by part (20 min)
 
 Packages: Matrix, foreach, doParallel, ggplot2; rjags (with JAGS) only for the JAGS reference.
 

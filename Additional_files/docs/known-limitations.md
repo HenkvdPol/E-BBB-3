@@ -77,6 +77,14 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
 
     Results are therefore comparable with eBBB in their ranking of the priors, not number for number.
 
+13. **Platform (added 2026-12-07).** Arms are added at a fixed time (`t_add`), not because of interim results. There
+   are no control arms, no adaptive allocation and no platform-wide error claim. The conjugate `EX/NEX` is a
+   simplification of EXNEX; the hierarchical `EXNEX` integrates μ on [-8, 4], which acts as a nearly flat prior
+   there (`docs/method-computation-2026-12-07.md`).
+14. **Fixed-design power against Simon (added 2026-12-07).** With n_max = 30 the e-value has 64.7% power at p1
+   (no borrowing, futility), against 80.5% for Simon's optimal design, but uses fewer patients in active cohorts
+   (17.3 against 26.2). Without a maximum it has 87.4%.
+
 ## Software limitations
 
 1. **Entry-time redesign disabled.** The legacy option `redesign = "entry"` still stops with an error. The new
@@ -89,7 +97,10 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
    2026-11-27). The 220-cell runs with comparators (R = 1000, both horizons) hung on the cluster. That was fixed
    on 2026-12-01 (fork + OpenMP BLAS, PR #16), and these runs still have to be repeated. New full runs need the
    researcher's approval.
-4. **Run time of the two-way engine.**
+4. **Run time of the two-way engine.** Update 2026-12-07: with an analysis every time unit, the fixed study at
+   R = 2000 is estimated at about 40 CPU hours (two-way 33 h; `validation/timing_platform.R`). The open-ended design at
+   `look_every = 1` would be far slower.
+   Earlier notes:
    * About 0.035 s per data state (2 cores, reference BLAS), against 0.007 s for one-way EXNEX.
    * Each call also has a fixed cost of about 1 s.
    * Timing pilot (2026-11-26, `Additional_files/docs/timing-pilot.md`). On the 4 x 3 grid, with the eBBB

@@ -642,3 +642,53 @@ checks: `Additional_files/validation/audit_checks.R`.
 * fixed-weight power priors can leave active baskets unresolved in the open design.
 
 **Docs.** `known-limitations.md` and `open-ended-design.md` are updated. The full audit runs in the manual CI job.
+
+---
+
+## 2026-12-07 — Platform definition, method computation, Simon comparator, futility, reporting
+
+The researcher asked for nine changes. Reports: `docs/platform-definition.md` and
+`docs/method-computation-2026-12-07.md`. Checks: `validation/platform_definition_checks.R` (48 PASS, 0 FAIL,
+3 INFO) and `validation/method_computation_checks.R`; tests `tests/test_platform.R` (26 PASS).
+
+**Platform definition.** The researcher's definition (basket, umbrella, platform) is Definition 1 in
+`framework.tex`, with a remark that adding, expanding and closing cohorts leaves the per-cohort guarantee intact.
+The test is still one hypothesis per basket.
+* **Mapping:** rows = cancer types; columns = biomarker groups, each with its own targeted therapy. So a column is a
+  basket trial, a row an umbrella trial.
+* **In `setting.R`:**
+  * therapy 3 opens at `t_add = 20` in both recruitment designs;
+  * analyses every time unit (`look_every = 1`);
+  * e-value futility in the fixed design (`futility_rule = 'evalue'`; `'none'` is eBBB's rule).
+* The definition was checked part by part, including exact type I ≤ α for an added null arm next to extreme
+  neighbours for every borrowing model (0.003–0.018).
+
+**Is EX/NEX simplified? Yes.** `EX/NEX` is eBBB's conjugate EX/NEX: a closed-form mixture of two Betas, with no
+hierarchical model. Against the hierarchical EXNEX, P(p > p0 | data) differs by up to 0.47. Added `EXNEX`: the
+hierarchical EXNEX of Neuenschwander et al. (2016) per therapy, by quadrature over (μ, τ) at every analysis.
+* It agrees with JAGS, and with JAGS refitted at every analysis (24/24 same decisions).
+* Two-way EX/NEX does run MCMC at every analysis for every distinct data state: 8.0 M iterations per balanced cell
+  at R = 60. It is fast because the sampler is vectorised and Rao–Blackwellised. Against JAGS at every analysis:
+  23/24 same decisions (one at the threshold).
+* Nothing is skipped: fits = analyses for all methods.
+
+**Simon two-stage comparator.** `frequentist: Simon two-stage`: the optimal design 1/10, 5/29 (equal to Simon 1989)
+in every cohort, decided only at the analyses at which the cohort has 10 and 29 patients.
+
+**Reporting.** The main results are the type I error, the type II error and power, and the sample size per cohort.
+* New: `fig_main` (type I | power | n per null and active cohort) and `fig_samplesize` (per basket).
+* The table now has type I, type II, power and n per null and active cohort.
+* The FWER is computed (`statistics_<rec>.csv`, `platform.csv`) but not shown.
+
+**Exact one-cohort results** (no borrowing, an analysis after every patient):
+* futility halves E[n | p0] from 29.5 to 15.2 (Simon: 15.0), and power falls from 66.1% to 64.7%;
+* Simon has 80.5% power;
+* the open-ended e-value has 87.4% power with E[n | p1] 21.6 (Simon: 26.2).
+
+**Run time.** At `look_every = 1` the fixed study (264 cells, R = 2000) is estimated at about 40 CPU hours, or about
+5 h on 8 cores (two-way 33 h).
+
+**Open:**
+* the μ prior of EXNEX (the grid truncation changes P(p > p0) by up to 0.05);
+* whether `Bayesian: EXNEX` should borrow per therapy;
+* run the study.
