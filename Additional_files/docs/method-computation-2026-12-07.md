@@ -37,9 +37,9 @@ leaves out D and E; `--skip-A` reuses the saved section A). Results in `Addition
    section A). Trials with identical data share a fit, but at R = 60 still 89–97% of the data states per fit are
    distinct, so this saves little.
 5. **The run time grows ~5× with one time unit between analyses.** For the fixed design at R = 2000: about
-   **40 CPU hours**, two-way EX/NEX 33 h, EXNEX 4 h. That is about 5 hours of wall time on 8 cores, and the longest cell
-   takes about 2.2 h (two-way, unbalanced, all active). See "Run time" below. The open-ended design would take much
-   longer at this interval.
+   **40 CPU hours**, two-way EX/NEX 33 h, EXNEX 4 h. That is about 6 hours of wall time on 8 cores, and the longest cell
+   takes about 2.2 h (two-way, unbalanced, all active). The open-ended design: about 51 CPU hours, 7.3 h on 8 cores.
+   See "Run time" below.
 
 ## Every method: model, computation, refit and check
 
@@ -101,23 +101,30 @@ restricted to (p0, 1] (framework eq. mc). For each block, the factor of the same
 
 ## Run time of the platform study (look_every = 1)
 
-The cost of a model is a + b × (data states) per fit (section A). The number of fits and states per cell is
-counted for every recruitment design and scenario with no borrowing. The estimate is at R = 2000, fixed design, on this
-2-core computer (`timing_platform_total.csv`).
+`Rscript Additional_files/validation/timing_platform.R <fixed|open> 8`. The cost of a model is a + b × (data states)
+per fit (section A). The number of fits and of distinct states per cell is counted for every recruitment design and
+scenario with no borrowing (R = 200). The wall time follows the order in which `simulate.R` hands out the 264 cells
+to 8 workers, plus about 5 minutes of comparator calibration. Measured on this 2-core computer
+(`timing_platform_total_<horizon>.csv`, per cell `timing_platform_cells_<horizon>.csv`).
 
-| Method | balanced (CPU h) | unbalanced (CPU h) |
-|---|---|---|
-| two-way EX/NEX | 11.4 | 21.9 |
-| EXNEX | 1.5 | 2.8 |
-| similarity | 0.6 | 1.1 |
-| the other five e-value methods | 0.4 | 0.5 |
-| **total** | **13.9** | **26.2** |
+| | fixed, R = 1000 | fixed, R = 2000 | open, R = 1000 | open, R = 2000 |
+|---|---|---|---|---|
+| two-way EX/NEX (CPU h) | 17.0 | 33.3 | 21.8 | 42.3 |
+| EXNEX | 2.1 | 4.2 | 2.7 | 5.3 |
+| similarity | 0.9 | 1.7 | 1.1 | 2.1 |
+| the other five e-value methods | 0.4 | 0.9 | 0.5 | 0.9 |
+| **total CPU hours** | **20** | **40** | **26** | **51** |
+| longest cell | 1.1 h | 2.2 h | 1.6 h | 3.1 h |
+| **wall time on 8 cores** | **3.1 h** | **5.9 h** | **3.8 h** | **7.3 h** |
 
-* **The unbalanced design** has 141 analyses per cell, against 51 for the balanced one, because cohort T4-B3
-  (rate 0.25) opens at t_add = 20 and can run to t = 140.
-* **Wall time:** about 5 h on 8 cores, if the cells are started longest first. Ask the cluster for at least 12 h.
-* **The open-ended design** at look_every = 1 runs up to n_cap / rate analyses (600 for the 0.25 cohort). That is
-  probably more than 100 CPU hours. Keep `look_every = 5` there, or lower `n_cap`, unless it is needed.
+* **The unbalanced design** has 141 analyses per cell in the fixed design (51 balanced), because cohort T4-B3
+  (rate 0.25) opens at t_add = 20 and can run to t = 140; in the open design up to about 270.
+* `sim.slurm` runs both horizons as two array tasks of 8 cores at the same time, so the whole study takes about the
+  longer of the two: **about 4 h at R = 1000 and about 7–8 h at R = 2000**. The 2-day limit of `sim.slurm` is ample.
+* **Accuracy.** The earlier R = 2000 run (look_every = 5) was predicted at 65–90 minutes from this computer's timings
+  and took 75 minutes on the cluster, so the per-core speed is similar. Section A ran while another job used the
+  second core, which makes these estimates a little pessimistic. The open-ended estimate is the least certain: its
+  lookup tables grow beyond n = 30, which the cost per fit does not include. A range of ±30% is reasonable.
 
 ## The papers, re-read
 

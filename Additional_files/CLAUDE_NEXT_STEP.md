@@ -7,8 +7,8 @@ analyses every time unit, futility in the fixed design and therapy 3 added at `t
 Next:
 1. Researcher's decisions: the μ prior of EXNEX (`bayes_exnex$mu_sd` with the [-8, 4] grid), per-therapy
    `Bayesian: EXNEX`, keep or drop the conjugate `EX/NEX`.
-2. Run the fixed design on the cluster (`R = 2000`): estimated 40 CPU hours, about 5 h on 8 cores. Use
-   `look_every = 5` or a smaller `n_cap` for the open design unless it is needed.
+2. Run the study on the cluster. Estimated on 8 cores per horizon: fixed 3.1 h (R = 1000) or 5.9 h (R = 2000); open
+   3.8 h or 7.3 h. `sim.slurm` runs both horizons at once (`docs/method-computation-2026-12-07.md`).
 3. After the run: `Rscript create_plots.R fixed`; `fig_main_<recruitment>` and `table_<recruitment>.tex` are the
    main results (type I, type II, power, n per cohort). The FWER stays in `statistics_<recruitment>.csv`.
 

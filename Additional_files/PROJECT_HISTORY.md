@@ -685,8 +685,8 @@ in every cohort, decided only at the analyses at which the cohort has 10 and 29 
 * Simon has 80.5% power;
 * the open-ended e-value has 87.4% power with E[n | p1] 21.6 (Simon: 26.2).
 
-**Run time.** At `look_every = 1` the fixed study (264 cells, R = 2000) is estimated at about 40 CPU hours, or about
-5 h on 8 cores (two-way 33 h).
+**Run time.** At `look_every = 1` (264 cells per horizon, R = 2000), estimated on 8 cores: the fixed design about
+40 CPU hours, 5.9 h (two-way 33 h); the open design about 51 CPU hours, 7.3 h. At R = 1000 about half.
 
 **Open:**
 * the μ prior of EXNEX (the grid truncation changes P(p > p0) by up to 0.05);

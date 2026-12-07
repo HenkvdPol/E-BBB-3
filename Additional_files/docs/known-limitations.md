@@ -98,8 +98,8 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
    on 2026-12-01 (fork + OpenMP BLAS, PR #16), and these runs still have to be repeated. New full runs need the
    researcher's approval.
 4. **Run time of the two-way engine.** Update 2026-12-07: with an analysis every time unit, the fixed study at
-   R = 2000 is estimated at about 40 CPU hours (two-way 33 h; `validation/timing_platform.R`). The open-ended design at
-   `look_every = 1` would be far slower.
+   R = 2000 is estimated at about 40 CPU hours (two-way 33 h; `validation/timing_platform.R`), about 6 h on 8 cores;
+   the open-ended design at about 51 CPU hours, 7.3 h on 8 cores.
    Earlier notes:
    * About 0.035 s per data state (2 cores, reference BLAS), against 0.007 s for one-way EXNEX.
    * Each call also has a fixed cost of about 1 s.

@@ -4,9 +4,10 @@
 
 # Run from the repository folder (after method_computation_checks.R, which measures the
 # cost per fit):
-#   Rscript Additional_files/validation/timing_platform.R         about 5 min
-# Results: Additional_files/validation/results/timing_platform_cells.csv and
-#          timing_platform_total.csv.
+#   Rscript Additional_files/validation/timing_platform.R [fixed|open] [cores]   about 5 min
+# Results: Additional_files/validation/results/timing_platform_cells_<horizon>.csv and
+#          timing_platform_total_<horizon>.csv (CPU hours and wall time on 'cores' workers,
+#          R = 1000 and 2000).
 #
 # Method. The cost of a borrowing model is a + b x (distinct data states) per fit, and there is
 # one fit per analysis (method_computation_checks.R, section A). The number of analyses and of
@@ -17,6 +18,9 @@
 # the rest of the simulation is linear in R. Measured on this computer (2 cores); the cluster's
 # speed per core differs.
 
+args <- commandArgs(TRUE)
+horizon <- if(length(args) >= 1) args[1] else 'fixed'
+cores <- if(length(args) >= 2) as.integer(args[2]) else 8
 source('setting.R')
 source('additional_functions.R')
 out_dir <- 'Additional_files/validation/results'
@@ -51,7 +55,7 @@ count_engine <- function(engine){
 cells <- list()
 for(rec in names(Recruitment)){
   for(sc in names(Scenario)){
-    d <- make_design(Recruitment[[rec]], 'no borrowing', 'fixed')
+    d <- make_design(Recruitment[[rec]], 'no borrowing', horizon)
     p_true <- Scenario[[sc]][!is.na(Recruitment[[rec]]$rate)]
     eng <- count_engine(make_engine('no borrowing', d$layout, p_true))
     r <- simulate_trials(p_true, d, eng, R_count, seed = 1)
@@ -65,17 +69,46 @@ for(rec in names(Recruitment)){
 }
 cells <- do.call(rbind, cells)
 
-# Predicted minutes per cell and model at R = 2000
-pred <- merge(cells, cost, by = NULL)
-pred$minutes <- with(pred, (fits * a + b * fits * pmin(share, 1) * R_target + rest_per_trial * R_target) / 60)
-pred <- pred[order(pred$model, pred$recruitment, pred$scenario), ]
-write.csv(pred, file.path(out_dir, 'timing_platform_cells.csv'), row.names = FALSE)
-tot <- aggregate(minutes ~ model + recruitment, pred, sum)
-tot$cpu_hours <- tot$minutes / 60
-write.csv(tot, file.path(out_dir, 'timing_platform_total.csv'), row.names = FALSE)
+# Predicted minutes per cell and model, at R = 1000 and R = 2000
+predict_cells <- function(R_run){
+  pred <- merge(cells, cost, by = NULL)
+  pred$R <- R_run
+  pred$minutes <- with(pred, (fits * a + b * fits * pmin(share, 1) * R_run + rest_per_trial * R_run) / 60)
+  return(pred)
+}
+
+# Wall time of simulate.R: the cells in the order of simulate.R (expand.grid: recruitment
+# fastest, then scenario, then model), every free worker takes the next cell
+# (preschedule = FALSE). Comparator cells take about a minute; the calibration of the
+# comparators (before the workers start) about 5 minutes.
+wall_time <- function(pred, cores){
+  sim <- expand.grid(recruitment = names(Recruitment), scenario = names(Scenario), model = Models,
+                     stringsAsFactors = FALSE)
+  m <- merge(sim, pred[, c('recruitment', 'scenario', 'model', 'minutes')], all.x = TRUE, sort = FALSE)
+  m <- m[order(match(m$model, Models), match(m$scenario, names(Scenario)), match(m$recruitment, names(Recruitment))), ]
+  m$minutes[is.na(m$minutes)] <- 1
+  free <- rep(0, cores)
+  for(x in m$minutes){
+    i <- which.min(free)
+    free[i] <- free[i] + x
+  }
+  return(5 + max(free))
+}
+
+tot <- NULL
+for(R_run in c(1000, R_target)){
+  pred <- predict_cells(R_run)
+  if(R_run == R_target){
+    write.csv(pred[order(pred$model, pred$recruitment, pred$scenario), ],
+              file.path(out_dir, sprintf('timing_platform_cells_%s.csv', horizon)), row.names = FALSE)
+  }
+  by_model <- aggregate(minutes ~ model, pred, sum)
+  tot <- rbind(tot, data.frame(horizon = horizon, R = R_run, model = c(by_model$model, 'all e-value methods'),
+                               cpu_hours = c(by_model$minutes, sum(pred$minutes)) / 60,
+                               longest_cell_hours = c(tapply(pred$minutes, pred$model, max)[by_model$model],
+                                                      max(pred$minutes)) / 60,
+                               wall_hours = c(rep(NA, nrow(by_model)), wall_time(pred, cores) / 60), cores = cores))
+}
+write.csv(tot, file.path(out_dir, sprintf('timing_platform_total_%s.csv', horizon)), row.names = FALSE)
 print(cells, digits = 3)
-print(tot, digits = 3)
-cat(sprintf('\nTotal for the e-value methods at R = %d, look_every = %g: %.1f CPU hours (fixed design); comparators add minutes.\n',
-            R_target, look_every, sum(tot$minutes) / 60))
-cat(sprintf('Longest cell: %.0f minutes (%s, %s, %s).\n', max(pred$minutes), pred$model[which.max(pred$minutes)],
-            pred$recruitment[which.max(pred$minutes)], pred$scenario[which.max(pred$minutes)]))
+print(tot, digits = 3, row.names = FALSE)
