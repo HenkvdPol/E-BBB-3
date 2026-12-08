@@ -19,9 +19,23 @@ dynamically add, modify, or discontinue treatment arms as evidence emerges, and 
 also introduces a statistical model that allows expanding cohorts with response whereas
 cohorts without effect can be closed early. In the simulation: rows = cancer types,
 columns = biomarker groups each with its own targeted therapy (a column is a basket trial,
-a row an umbrella trial); therapy 3 is added at t_add = 20; interim analyses every time
-unit (look_every = 1); every e-value cohort stops at efficacy (E >= 20), futility
-(E^f >= 5) or n_max = 30. The test is still one hypothesis per basket (framework.tex).
+a row an umbrella trial). A cell is the individual cancer/biomarker cohort tested; result
+files retain the historical column name "basket" for this cell.
+
+The current calendar and expansion settings are in Platform (setting.R). Calendar events
+can open/close an entire therapy/biomarker basket group or one cancer cohort within it.
+The active example opens group 3 at t_add = 20, delays its cancer-type-2 cohort to 25,
+closes group 2 at 60, and closes cohort (4,1) at 40. Interim analyses are every time unit
+(look_every = 1). The primary e-value test decides at efficacy (E >= 20), futility
+(E^f >= 5), the primary cap or scheduled closure. Scheduled closure is recorded separately
+from statistical futility. The hypothesis test remains per individual cohort.
+
+Expansion now means recruitment AFTER an efficacy rejection. The first rejection,
+its time and its sample size are retained. The default allows up to 20 extra patients
+at twice the cohort's original recruitment rate, subject to scheduled closure. Observed
+expansion outcomes can inform later borrowing (Platform$expansion$borrow = TRUE); setting
+borrow = FALSE freezes that cohort's borrowing contribution at the primary decision.
+Neither expansion nor a later calendar closure reverses an earlier rejection.
 Checks: Additional_files/validation/platform_definition_checks.R.
 
 
@@ -29,7 +43,7 @@ Files
 -----
 setting.R               All settings: p0, p1, alpha, beta, futility_rule, n_max, look_every
                         (time between analyses: 1 time unit), the 4 x 3 grid of cohorts,
-                        t_add (time at which therapy 3 is added), recruitment designs,
+                        t_add, Platform (group/cohort calendar and expansion), recruitment designs,
                         scenarios, the methods (Models), the borrowing models and their
                         parameters, simon_type, R, seeds.
 simulate.R              Runs the simulation. Every simulation cell (recruitment design x
@@ -37,7 +51,10 @@ simulate.R              Runs the simulation. Every simulation cell (recruitment 
                         Result/<horizon>/<run_id>/ folder. It contains one compressed
                         results.Rdata (Results: one row per trial and basket), run.rds
                         (evaluated settings, thresholds, R, seed and code SHA/hashes),
-                        summary CSVs and session.txt. Cell files are temporary checkpoints:
+                        design_validation.csv, summary CSVs and session.txt. The study is
+                        validated before calibration or worker launch. Calendar windows,
+                        sampling quotas and expansion are saved in run.rds and the
+                        validation CSV. Cell files are temporary checkpoints:
                         keep_cell_files = FALSE removes them after successful consolidation;
                         TRUE retains them. Run metadata is stored once, not in every row.
 create_plots.R          Figures and tables from a selected completed run, using its saved
@@ -47,9 +64,11 @@ create_plots.R          Figures and tables from a selected completed run, using 
                         recruitment design: Figures/fig_main_<recruitment> (type I error,
                         power and sample size per null and active cohort, all scenarios),
                         fig_baskets (rejection rate per basket), fig_samplesize (mean
-                        sample size per basket), fig_tradeoff (power against mean sample
-                        size per cohort); Tables/table_<recruitment>.csv/.tex (type I
-                        error, type II error, power, n per null and per active cohort, each
+                        primary/expansion/total sample size per cohort side by side),
+                        fig_tradeoff (power against mean total sample size, including
+                        expansion); Tables/table_<recruitment>.csv/.tex (type I
+                        error, type II error, power and all three sample-size phases
+                        per null and per active cohort, each
                         as mean [mean - 2 SE, mean + 2 SE]), samplesize_<recruitment>.csv
                         (per basket) and statistics_<recruitment>.csv (all, FWER included).
 additional_functions.R  All functions used by simulate.R and create_plots.R:
@@ -105,13 +124,69 @@ Rscript create_plots.R open legacy           old Result/open/results.Rdata layou
 Rscript create_plots.R open 2000 2026         old cell files for this exact R and seed
 Legacy result data are read without replacing or consolidating the original files.
 They have no saved run settings; use the matching historical setting.R when plotting them.
+Their captions explicitly identify unknown original stopping/calendar rules. Missing
+historical expansion counts are NA; continuing beyond Simon's stage-1 quota is a separate
+diagnostic and is never relabeled as post-rejection expansion.
 
-horizon 'fixed': a basket stops when it is rejected (E >= 1/alpha), when its futility
-                 e-value reaches 1/beta (futility_rule = 'evalue') or at n_max = 30
-                 patients. futility_rule = 'none' gives the rule of eBBB.
-horizon 'open' : no maximum sample size; a basket stops when it is rejected or when the
-                 futility e-value (testing p >= p1) reaches 1/beta. n_cap = 150 only ends
-                 the computation; baskets still recruiting there are reported as 'open'.
+horizon 'fixed': the primary test decides at efficacy (E >= 1/alpha), futility
+                 (futility_rule = 'evalue') or n_max = 30 patients. Scheduled closure can
+                 end the primary test earlier without rejection. To recover the earlier
+                 eBBB recruitment policy, also disable expansion and calendar closures.
+horizon 'open' : the primary test has no scientific maximum; n_cap = 150 ends its
+                 computation, and undecided cohorts there are reported as 'open'.
+                 Futility is always enabled. Calendar closure can end recruitment earlier.
+Both horizons : successful cohorts can recruit the configured expansion patients.
+                 n_max/n_cap concern the primary test; n includes expansion as well.
+
+Calendar and expansion options
+------------------------------
+Platform$events is a data frame with time, action ("open"/"close"), col, and row.
+col is the biomarker/therapy group. row = NA applies to that whole group's included
+cohorts; row = j applies only to cohort (j,col). Missing cells in Recruitment remain
+outside the platform. Every applicable opening time is a constraint: the latest
+baseline/group/cohort opening wins. The earliest applicable closing time wins.
+Events are known in advance; this interface does not claim data-triggered arm entry.
+
+After sourcing additional_functions.R, equivalent event examples can be constructed with:
+  platform_event(20, "open",  basket = 3)              # whole group
+  platform_event(25, "open",  basket = 3, cohort = 2)  # cohort (2,3)
+  platform_event(60, "close", basket = 2)              # whole group
+  platform_event(40, "close", basket = 1, cohort = 4)  # cohort (4,1)
+setting.R uses a plain data frame because it is loaded before these helper functions.
+
+Platform$expansion options:
+  enabled         TRUE enables recruitment after the first efficacy rejection.
+  additional_n    Maximum additional patients per successful cohort (default 20).
+  rate_multiplier Recruitment rate during expansion / original rate (default 2).
+  borrow          Use already observed expansion data in subsequent borrowing fits.
+Set enabled = FALSE to stop recruitment at the primary decision. Disable the active
+calendar with an empty data frame of the same four columns when comparing an older plan.
+Direct function calls without a Platform/expansion specification retain the older
+no-expansion defaults; make_design() explicitly uses the study's saved Platform settings.
+
+Result columns and estimands
+----------------------------
+  reject/stopped       Original primary efficacy/futility decision, never overwritten.
+  n_decision/y_decision Patients/responses available at the primary decision.
+  time                 Primary decision or administrative end of the primary test.
+  n_expansion          Additional patients recruited after efficacy rejection.
+  expanded             TRUE only if n_expansion > 0.
+  expansion_triggered  Expansion was selected, even if an immediate closure prevented accrual.
+  n/y                  TOTAL recruited patients/responses, including expansion.
+  time_close           Final end of recruitment, including a scheduled deadline.
+  closed_scheduled     Calendar closure ended recruitment.
+  decision_reason      Why the primary test ended.
+  closure_reason       Why recruitment finally ended.
+
+The existing n_null/n_active columns in plotted tables remain TOTAL mean N per cohort;
+n_decision_null/active and n_expansion_null/active are the corresponding phase means.
+The main TeX output displays primary error rates and a separate table of all three
+sample-size phases. Counts include every predeclared included cohort in each trial,
+including cohorts closed before a primary efficacy/futility decision; a scheduled
+non-rejection therefore contributes to type II error when its true rate is active.
+FWER remains in platform.csv/statistics exports and is excluded from the main table.
+Intervals are +/- 2 Monte Carlo SE across platform-trial averages, not independent
+cohort observations. Shared MCMC fitting uncertainty requires independent-batch checks.
 
 On the cluster: mkdir -p logs; sbatch Additional_files/slurm/sim.slurm
 (two array tasks: the fixed and the open-ended design, 1000 trials per cell, 8 cores;

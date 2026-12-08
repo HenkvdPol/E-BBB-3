@@ -49,12 +49,12 @@ states_out <- list()
 
 
 ################################################################################
-cat('\nA. Accounting: model fits at every analysis\n')
+cat('\nA. Accounting: model fits at every required primary analysis\n')
 ################################################################################
-# Every call of engine$posterior is recorded: one call per analysis (and one for the empty
+# Every call of engine$posterior is recorded: one per required primary analysis (and the empty
 # platform before the first block). It receives the DISTINCT platform data states of the
 # trials (trials with identical data share one fit) and the (state, basket) pairs that need
-# a posterior (recruiting baskets and baskets decided now).
+# a posterior (undecided primary tests and tests decided now). Expansion-only looks need no fit.
 count_engine <- function(engine){
   # Wraps engine$posterior; the log is in engine$log$rows
   log <- new.env()
@@ -93,6 +93,13 @@ for(le in if(skip_A) numeric(0) else c(5, 1)){
       secs <- proc.time()[['elapsed']] - t0
       lg <- do.call(rbind, eng$log$rows)
       tr <- attr(r, 'trace')
+      previous_status <- matrix(0L, R_A, nrow(d$layout))
+      required_looks <- 0L
+      for(z in tr){
+        need <- z$status == 0L | (previous_status == 0L & z$status != 0L)
+        required_looks <- required_looks + as.integer(any(need))
+        previous_status <- z$status
+      }
       mcmc_draws <- if(m == 'two-way EX/NEX') sum(lg[, 'states_with_data']) * mcmc$chains * (mcmc$burn + mcmc$keep) else 0
       fit_rows[[length(fit_rows) + 1]] <- data.frame(model = m, look_every = le, R = R_A, analyses = length(tr),
                                                      fits = nrow(lg), states = sum(lg[, 'states']),
@@ -100,25 +107,32 @@ for(le in if(skip_A) numeric(0) else c(5, 1)){
                                                      distinct_share = sum(lg[-1, 'states']) / (R_A * (nrow(lg) - 1)),
                                                      pairs = sum(lg[, 'pairs']), mcmc_runs = if(m == 'two-way EX/NEX') sum(lg[, 'states_with_data']) else 0,
                                                      mcmc_iterations_per_run = if(m == 'two-way EX/NEX') mcmc$chains * (mcmc$burn + mcmc$keep) else 0,
-                                                     mcmc_draws = mcmc_draws, seconds_fits = sum(lg[, 'seconds']), seconds_cell = secs)
+                                                     mcmc_draws = mcmc_draws, seconds_fits = sum(lg[, 'seconds']), seconds_cell = secs,
+                                                     expected_fits = 1L + required_looks)
       cat(sprintf('  look_every %d, R %d, %-15s analyses %3d, fits %3d, states/fit %6.1f, seconds %6.1f\n',
                   le, R_A, m, length(tr), nrow(lg), mean(lg[, 'states']), secs))
     }
   }
 }
-fits <- if(skip_A) read.csv(fits_file)[, 1:14] else do.call(rbind, fit_rows)
+fits <- if(skip_A) read.csv(fits_file) else do.call(rbind, fit_rows)
+# Remove any derived timing columns before recomputing them below.
+fits <- fits[, setdiff(names(fits), c('seconds_R60', 'minutes_R2000')), drop = FALSE]
 
-# The simulator refits after every analysis at which a basket needs a posterior. It stops at
-# the first analysis at which no basket recruits or is decided, without a fit. So the number
-# of fits = 1 (empty platform) + (analyses - 1).
+# One initial empty-platform fit plus each look with an undecided test or a newly
+# decided primary test. A pure expansion look does not require another posterior.
 for(le in c(5, 1)){
   x <- fits[fits$look_every == le & fits$R == 60, ]
-  record('A', sprintf('look_every = %d: every e-value model is refitted at every analysis (fits = 1 + analyses - 1)', le),
-         all(x$fits == x$analyses), 'fits = analyses for all e-value models',
-         paste(sprintf('%s %d/%d', x$model, x$fits, x$analyses), collapse = '; '))
+  if('expected_fits' %in% names(x)){
+    record('A', sprintf('look_every = %d: engine calls match initial plus required primary fits', le),
+           all(x$fits == x$expected_fits), 'fits = 1 + primary looks requiring a posterior',
+           paste(sprintf('%s %d/%d', x$model, x$fits, x$expected_fits), collapse = '; '))
+  }else{
+    record('A', sprintf('look_every = %d: cached historical accounting lacks current-policy trace needs', le),
+           NA, 'rerun section A to check current policy', 'historical file reused; no current fit-count assertion')
+  }
 }
 tw <- fits[fits$model == 'two-way EX/NEX' & fits$R == 60, ]
-record('A', 'two-way EX/NEX runs its MCMC sampler for every distinct data state at every analysis', NA,
+record('A', 'two-way EX/NEX MCMC accounting at required primary analyses', NA,
        'number of MCMC runs and draws (R = 60)',
        paste(sprintf('look_every %d: %d analyses, %d runs of %d iterations, %.2g draws', tw$look_every, tw$analyses,
                      tw$mcmc_runs, tw$mcmc_iterations_per_run, tw$mcmc_draws), collapse = '; '))
@@ -303,7 +317,8 @@ cat('\nE. MCMC at every analysis: e-value paths with a new JAGS fit at every ana
 # 'mixed active and null'. At every analysis, the production prior of the next block is
 # replaced by JAGS draws given the same data, restricted to (p0, 1] (framework.tex, eq. mc),
 # and the block factor of the same block is recomputed. Same data path: the comparison is
-# per block, so it does not depend on later decisions.
+# per block on production-generated histories. It is not a full counterfactual JAGS policy.
+# Expansion outcomes may be past donors, but are never new factors for a decided primary test.
 d <- make_design(Recruitment$balanced, 'EXNEX', 'fixed')
 p_true <- Scenario[['mixed active and null']]
 path_rows <- list()
@@ -316,19 +331,22 @@ for(m in c('EXNEX', 'two-way EX/NEX')){
     n_prev <- rep(0L, 12)
     lE_prev <- rep(0, 12)
     lEf_prev <- rep(0, 12)
+    status_prev <- rep(0L, 12)
+    fit_y_prev <- y_prev; fit_n_prev <- n_prev
     for(a in seq_along(tr)){
       yk <- tr[[a]]$y[s, ]
       nk <- tr[[a]]$n[s, ]
       dn <- nk - n_prev
-      if(any(dn > 0)){
+      upd <- dn > 0 & status_prev == 0L
+      if(any(upd)){
         dr <- if(m == 'EXNEX'){
-          oneway_jags(y_prev, n_prev, d$layout$col, bayes_exnex, p0, grid, n_iter = 5000, n_chains = 2, seed = 100 * s + a)
+          oneway_jags(fit_y_prev, fit_n_prev, d$layout$col, bayes_exnex, p0, grid, n_iter = 5000, n_chains = 2, seed = 100 * s + a)
         }else{
-          twoway_jags(y_prev, n_prev, d$layout, environment(eng$posterior)$prior, grid, n_iter = 5000, n_burn = 2000,
+          twoway_jags(fit_y_prev, fit_n_prev, d$layout, environment(eng$posterior)$prior, grid, n_iter = 5000, n_burn = 2000,
                       n_chains = 2, seed = 100 * s + a)
         }
         pdraw <- plogis(dr$theta)
-        for(k in which(dn > 0)){
+        for(k in which(upd)){
           path_rows[[length(path_rows) + 1]] <- data.frame(
             model = m, trial = s, analysis = a, time = tr[[a]]$time, basket = d$layout$basket[k], p_true = p_true[k],
             n_before = n_prev[k], dn = dn[k], dy = yk[k] - y_prev[k],
@@ -342,6 +360,9 @@ for(m in c('EXNEX', 'two-way EX/NEX')){
       n_prev <- nk
       lE_prev <- tr[[a]]$logE[s, ]
       lEf_prev <- tr[[a]]$logEf[s, ]
+      status_prev <- tr[[a]]$status[s, ]
+      fit_y_prev <- tr[[a]]$y_borrow[s, ]
+      fit_n_prev <- tr[[a]]$n_borrow[s, ]
     }
   }
   cat(sprintf('  %s: %d blocks recomputed with JAGS\n', m, sum(vapply(path_rows, function(x){x$model == m}, TRUE))))
@@ -350,6 +371,8 @@ paths <- do.call(rbind, path_rows)
 paths <- within(paths, {
   logE_production <- ave(logf_production, model, trial, basket, FUN = cumsum)
   logE_jags <- ave(logf_jags, model, trial, basket, FUN = cumsum)
+  logEf_production <- ave(logff_production, model, trial, basket, FUN = cumsum)
+  logEf_jags <- ave(logff_jags, model, trial, basket, FUN = cumsum)
 })
 write.csv(paths, file.path(out_dir, 'method_computation_paths.csv'), row.names = FALSE)
 for(m in unique(paths$model)){
@@ -366,9 +389,25 @@ for(m in unique(paths$model)){
   fin <- x[!duplicated(paste(x$trial, x$basket), fromLast = TRUE), ]
   record('E', sprintf('%s: final log E per basket, production vs JAGS: largest |difference|', m),
          max(abs(fin$logE_production - fin$logE_jags)) < 0.3, '< 0.3', f(max(abs(fin$logE_production - fin$logE_jags))))
+  first_action <- function(z, side){
+    z <- z[order(z$time), ]
+    eff <- z[[paste0('logE_', side)]] >= log(1 / alpha)
+    fut <- z[[paste0('logEf_', side)]] >= log(1 / beta)
+    hit <- which(eff | fut)
+    if(!length(hit)) return(c(action = 'unresolved_on_saved_path', time = NA_character_))
+    i <- hit[1]
+    c(action = if(eff[i]) 'efficacy' else 'futility', time = as.character(z$time[i]))
+  }
+  paths_by_cohort <- split(x, interaction(x$trial, x$basket, drop = TRUE))
+  same_first <- vapply(paths_by_cohort, function(z) {
+    identical(first_action(z, 'production'), first_action(z, 'jags'))
+  }, TRUE)
+  record('E', sprintf('%s: first efficacy/futility action and time on saved paths', m), NA,
+         'diagnostic; unresolved JAGS histories require continuation for a policy comparison',
+         sprintf('%d of %d agree', sum(same_first), length(same_first)))
   same <- (fin$logE_production >= log(1 / alpha)) == (fin$logE_jags >= log(1 / alpha))
-  record('E', sprintf('%s: E >= 1/alpha at the end of the data path: same decision with JAGS', m), NA,
-         'baskets with the same decision (differences only next to log 20 = 3.00)',
+  record('E', sprintf('%s: E >= 1/alpha at the end of the saved data path: same terminal efficacy label', m), NA,
+         'terminal efficacy labels only; not first-action/time agreement',
          sprintf('%d of %d%s', sum(same), length(same),
                  if(any(!same)) paste0('; log E production vs JAGS where different: ',
                                        paste(sprintf('%.3f vs %.3f', fin$logE_production[!same], fin$logE_jags[!same]),

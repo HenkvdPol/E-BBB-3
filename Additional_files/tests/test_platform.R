@@ -107,9 +107,15 @@ dd <- data.frame(recruitment = "b", scenario = "s", engine = "m", trial = rep(1:
                  row = 1, col = rep(1:2, each = 2), p_true = rep(c(0.1, 0.3), each = 2), null = rep(c(TRUE, FALSE), each = 2),
                  reject = c(FALSE, TRUE, TRUE, FALSE), stopped = c(TRUE, FALSE, FALSE, TRUE), open = FALSE,
                  n = c(5, 30, 20, 12), time = 1, post_mean = 0.2, cover = TRUE, pex = NA, prior_mean = NA, logE = 0, rhat = NA)
+dd$n_decision <- c(5, 10, 12, 12)
+dd$n_expansion <- dd$n - dd$n_decision
+dd$expanded <- dd$n_expansion > 0
+dd$expansion_triggered <- dd$expanded
+dd$time_close <- dd$time
+dd$closed_scheduled <- FALSE
 sp <- summarise_platform(dd, n_stage1 = 10)
-check("summarise_platform: type II = 1 - power; mean n per null and active cohort; expansion beyond n1",
+check("summarise_platform: type II = 1 - power; per-cohort total N; expansion after rejection",
       abs(sp$typeII_basket_mean - 0.5) < 1e-12 && sp$n_null_mean == 17.5 && sp$n_active_mean == 16 &&
-        sp$expanded_null == 0.5 && sp$expanded_active == 1 && sp$futility_null == 0.5, "")
+        sp$expanded_null == 0.5 && sp$expanded_active == 0.5 && sp$futility_null == 0.5, "")
 st2 <- summarise_trials(dd)
 check("summarise_trials: patients in null and in active cohorts", all(st2$N_null == c(5, 30)) && all(st2$N_active == c(20, 12)))

@@ -37,6 +37,7 @@ if(!length(missing)){
   }
   cat(paste0("\n# Bounded test settings\n",
              "J <- 1; L <- 2; n_max <- 6; n_fixed <- 6; n_cap <- 10; look_every <- 2\n",
+             "Platform <- list(events = data.frame(time = numeric(), action = character(), col = integer(), row = integer()), expansion = list(enabled = FALSE))\n",
              "Recruitment <- list(balanced = list(rate = c(1, 0.5), entry = c(0, 0)))\n",
              "Scenario <- list('global null' = c(p0, p0), 'mixed' = c(p1, p0))\n",
              "Models <- c('no borrowing', 'frequentist: binomial test', 'Bayesian: no borrowing', 'Bayesian: EXNEX')\n",
@@ -67,6 +68,11 @@ if(!length(missing)){
           isTRUE(info$complete) && info$R == 2 && info$seed == 17 && info$settings$R == 2 &&
             identical(info$settings$use_cluster, FALSE) && info$settings$n_fixed == 6 &&
             length(info$settings$Models) == 4 && !is.null(info$source_md5) && !is.null(info$completed_utc))
+    check(paste0(h, " run: preflight calendar and lifecycle settings are saved"),
+          is.data.frame(info$design_validation) && nrow(info$design_validation) > 0 &&
+            identical(info$settings$Platform$expansion$enabled, FALSE) &&
+            file.exists(file.path(folder, "design_validation.csv")) &&
+            identical(info$sample_size_definitions$n, "total recruited"))
     check(paste0(h, " run: all expected cells and rows are present"),
           nrow(results_env$Results) == 2 * 4 * 2 * 2 && length(unique(results_env$Results$Simulation)) == 8)
     check(paste0(h, " run: completed cell files are removed after results are combined"),
@@ -89,9 +95,26 @@ if(!length(missing)){
   check("duplicate run ID refuses a write and preserves completed output and latest marker",
         status != 0 && identical(original, tools::md5sum(names(original))) && identical(readLines(latest_file), latest))
 
-  # Fail after a new run has started: its metadata remains incomplete and latest stays valid.
+  # Unsupported methods fail preflight before a run folder or calibration is created.
   cat("\nModels <- c('no borrowing', 'unknown test model')\n", file = file.path(work, "setting.R"), append = TRUE)
+  status <- run_script("simulate.R", c("fixed", "1", "17", "FALSE", "invalid-smoke"))
+  check("preflight refuses an unknown method before creating a run folder",
+        status != 0 && !dir.exists(file.path(work, "Result", "fixed", "invalid-smoke")))
+
+  # Fail after a valid study has started. Inject a failure into the TEMPORARY
+  # function copy for a supported model, after earlier cells have checkpointed.
+  writeLines(c(small_settings, "Models <- c('no borrowing', 'oracle')"), file.path(work, "setting.R"))
+  function_file <- file.path(work, "additional_functions.R")
+  original_functions <- readBin(function_file, "raw", n = file.info(function_file)$size)
+  cat(paste0("\nmake_engine <- local({\n",
+             "  original <- make_engine\n",
+             "  function(model, layout, p_true){\n",
+             "    if(identical(model, 'oracle')) stop('intentional smoke-fit failure')\n",
+             "    original(model, layout, p_true)\n",
+             "  }\n",
+             "})\n"), file = function_file, append = TRUE)
   status <- run_script("simulate.R", c("fixed", "1", "17", "FALSE", "failed-smoke"))
+  writeBin(original_functions, function_file)
   failed <- readRDS(file.path(work, "Result", "fixed", "failed-smoke", "run.rds"))
   check("failed run leaves earlier results and the latest completed marker unchanged",
         status != 0 && identical(failed$complete, FALSE) && identical(readLines(latest_file), latest) &&
@@ -125,12 +148,20 @@ if(!length(missing)){
     }
     capture <- readRDS(file.path(folder, "plot_capture.rds"))
     tab <- read.csv(file.path(folder, "Tables", "table_balanced.csv"))
+    sample_columns <- c("n_null", "n_active", "n_decision_null", "n_decision_active",
+                        "n_expansion_null", "n_expansion_active")
+    check(paste0(h, " plot: primary, expansion and total sample-size columns exist"),
+          all(sample_columns %in% names(tab)))
     check(paste0(h, " plot: saved settings determine scenario labels, null classification and priors"),
           capture$p0 == 0.1 && capture$n_fixed == 6 && nrow(tab) == 8 &&
             setequal(tab$scenario, c("global null", "mixed")) &&
             all(!is.na(tab$power_pct[tab$scenario == "mixed"])) &&
             "Bayesian | No borrowing, Beta(1, 1)" %in% tab$model &&
-            all(tab$N[tab$type != "e-value"] == 12))
+            all(sample_columns %in% names(tab)) &&
+            all(tab$n_null[tab$type != "e-value"] == 6) &&
+            all(tab$n_active[tab$type != "e-value" & tab$scenario == "mixed"] == 6) &&
+            all(tab$n_decision_null[tab$type != "e-value"] == 6) &&
+            all(tab$n_expansion_null[tab$type != "e-value"] == 0))
     check(paste0(h, " plot: thresholds come from run.rds, not a mismatched CSV"),
           identical(capture$thresholds, saved$thresholds))
     expected_rule <- if(h == "open") "futility E^f >= 5 (p1 = 0.3); n_cap = 10 is computational censoring" else "completion at n_max = 6"

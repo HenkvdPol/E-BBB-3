@@ -1,5 +1,7 @@
 # How every method is computed, and is EX/NEX simplified? (2026-12-07)
 
+> **Scope after the calendar/expansion update.** The measurements below describe the earlier policy, which stopped recruitment at the primary decision. They do not validate or time the new post-rejection expansion and calendar policy. The saved JAGS replay compares factors on production-generated histories; it is not a complete simulation of a separate JAGS decision policy. The corrected decision accounting is stated below. New-policy checks and their execution status are documented in `platform-definition.md`.
+
 **Question (researcher).** The simulation is quite fast. Is EX/NEX simplified? It should use MCMC at every iteration,
 which should take long with 2000 resamples. Check how every method is computed and validate it.
 
@@ -20,10 +22,8 @@ leaves out D and E; `--skip-A` reuses the saved section A). Results in `Addition
 2. **The hierarchical model is now in the study as the new e-value method `EXNEX`.** It is Neuenschwander's one-way
    EXNEX, fitted separately per therapy (a basket trial in the platform), with the hyperparameters of `bayes_exnex`.
    * It is refitted at every analysis by numerical integration over a (μ, τ) grid instead of MCMC.
-   * This is the same posterior that MCMC targets, without Monte Carlo error. It agrees with JAGS within Monte Carlo
-     error (section C).
-   * With a new JAGS fit at every analysis, it gives the same e-values: median |Δ log factor| 0.003 per block,
-     largest |Δ log E| 0.09 at the end, the same decisions in 24 of 24 cohorts (section E).
+   * Quadrature approximates the posterior of the implemented, truncated model without Monte Carlo sampling error; finite grids still introduce approximation error. A JAGS comparison targets the same model only when its truncations and priors are matched (section C).
+   * With a new JAGS fit at every analysis on the saved histories, median |Δ log factor| was 0.003 per block and the largest terminal |Δ log E| was 0.09. Terminal efficacy labels agreed in 24 of 24 cohorts; first efficacy/futility actions **and their times** agreed in 22 of 24 (section E).
 3. **The two-way EX/NEX does run MCMC at every analysis**, for every distinct platform data state of every trial
    (section A). It is fast because the sampler is vectorised and Rao–Blackwellised:
    * all data states and chains of an analysis are sampled together (150 states per batch) in one loop of
@@ -31,11 +31,9 @@ leaves out D and E; `--skip-A` reuses the saved section A). Results in `Addition
    * the cohort-level θ and the EX indicator are summed out on the grid.
    At R = 60 and analyses every time unit, one balanced cell ran 51 fits and **2,680 MCMC runs of 3,000 iterations
    (8.0 million iterations)**. At R = 2000 that is about 90,000 MCMC runs per cell. Against JAGS at every analysis it
-   gives the same decisions in 23 of 24 cohorts; the one difference is a cohort ending at log E = 3.11 (production)
+   gives the same terminal efficacy labels in 23 of 24 cohorts; first efficacy/futility actions and their times agree in 21 of 24. The terminal efficacy difference is a cohort ending at log E = 3.11 (production)
    against 2.99 (JAGS), with log 20 = 3.00 (section E).
-4. **Nothing is skipped:** every e-value method is refitted after every analysis (fits = analyses in all 8 models,
-   section A). Trials with identical data share a fit, but at R = 60 still 89–97% of the data states per fit are
-   distinct, so this saves little.
+4. **Historical fitting accounting:** the earlier run recorded a posterior-engine call at each analysis (section A). One call can fit many distinct trial states; trials with identical data share a fit. At R = 60, 89–97% of the states per call were distinct. The expanded simulator refits when an undecided test needs a future prior or a new decision needs its summaries; an expansion-only look after all primary decisions does not need another fit. Shared stochastic fits are part of the randomized policy and can couple simulation replicates; uncertainty across independently seeded fitting batches remains a separate validation question.
 5. **The run time grows ~5× with one time unit between analyses.** For the fixed design at R = 2000: about
    **40 CPU hours**, two-way EX/NEX 33 h, EXNEX 4 h. That is about 6 hours of wall time on 8 cores, and the longest cell
    takes about 2.2 h (two-way, unbalanced, all active). The open-ended design: about 51 CPU hours, 7.3 h on 8 cores.
@@ -94,10 +92,12 @@ leaves out D and E; `--skip-A` reuses the saved section A). Results in `Addition
 **E. MCMC at every analysis.** Two simulated platforms; at every analysis a new JAGS fit (2 × 5,000) to the same data,
 restricted to (p0, 1] (framework eq. mc). For each block, the factor of the same block is recomputed.
 
-| | blocks | median \|Δ log factor\| | 95th percentile | final \|Δ log E\| (largest) | same decision |
-|---|---|---|---|---|---|
-| EXNEX | 399 | 0.003 | 0.020 | 0.09 | 24 of 24 |
-| two-way EX/NEX | 383 | 0.005 | 0.034 | 0.16 | 23 of 24 (3.11 vs 2.99 at log 20 = 3.00) |
+| | blocks | median \|Δ log factor\| | 95th percentile | terminal \|Δ log E\| (largest) | same terminal efficacy label | same first action and time |
+|---|---|---|---|---|---|---|
+| EXNEX | 399 | 0.003 | 0.020 | 0.09 | 24 of 24 | 22 of 24 |
+| two-way EX/NEX | 383 | 0.005 | 0.034 | 0.16 | 23 of 24 | 21 of 24 |
+
+The five first-action/time discrepancies comprise two EXNEX and three two-way cohorts, including four discrepancies involving futility. If production stopped before the JAGS replay crossed either boundary, the saved path cannot establish JAGS's later action or time. Consequently these data support a limited numerical comparison, not full policy equivalence. A paired simulation that follows each method after its own first disagreement is still needed for a policy-level comparison.
 
 ## Run time of the platform study (look_every = 1)
 
@@ -132,8 +132,7 @@ to 8 workers, plus about 5 minutes of comparator calibration. Measured on this 2
   weakly informative prior per stratum. In their simulation study, NEX is N(logit 0.2, 2.5²), which is exactly our
   unit-information NEX at p̄ = 0.2. They use two EX components (μ ~ N(logit 0.1, 3.18²) and N(logit 0.3, 1.94²)) with
   weights 0.25, 0.25, 0.5. We use one EX component with μ ~ N(logit p0, 10²) and weight 0.5. Computation in their paper
-  and in `bhmbasket` is MCMC; for one-way EXNEX, quadrature over (μ, τ) computes the same posterior without
-  Monte Carlo error.
+  and in `bhmbasket` is MCMC. For a specified one-way EXNEX model, sufficiently accurate quadrature over (μ, τ) can replace MCMC; the present finite grids and prior truncations must be included in that specification and checked for sensitivity.
 * **eBBB (T. Jacobs).** Its `exnex_prior` is the conjugate simplification described above; its two-way model is
   fitted with Stan every 5 platform outcomes. Our two-way grid sampler replaces that Stan fit; our conjugate EX/NEX
   equals eBBB's within 2e-4 (`ebbb-alignment.md`).

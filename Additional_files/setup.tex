@@ -5,15 +5,15 @@
 \usepackage[margin=1.8cm]{geometry}
 \usepackage{amsmath,amssymb,booktabs,tabularx,enumitem}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={E-BBB-3: Simulation study of the framework}}
 \usepackage{microtype,fancyhdr}
+\hypersetup{pdftitle={E-BBB-3: Platform simulation with scheduled cohorts and expansion}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{4pt}
 \setlist{nosep,leftmargin=1.35em}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\small E-BBB-3}
-\fancyhead[R]{\small Simulation study of the framework}
+\fancyhead[R]{\small Platform simulation specification}
 \fancyfoot[C]{\small\thepage}
 \setlength{\headheight}{13pt}
 \newcommand{\E}{\mathbb E}
@@ -22,241 +22,111 @@
 \newcommand{\HN}{\operatorname{HN}}
 \begin{document}
 \begin{center}
-{\Large\bfseries E-BBB-3: simulation study of the framework}\\[4pt]
-{\small Research and software set-up \enspace|\enspace 26 November 2026}
+{\Large\bfseries Platform simulation with scheduled cohorts and expansion}\\[4pt]
+{\small E-BBB-3: statistical and operational specification}
 \end{center}
-\vspace{-0.5em}
 
-\section*{1. Aim and scope}
-Evaluate whether Bayesian borrowing improves the power and efficiency of
-anytime-valid tests in a basket trial with binary responses. The lead
-document is \texttt{framework.tex}. This first study compares borrowing
-choices within \emph{one} e-process. Design-optimal e-values, Bayesian
-decision rules, Simon designs, flexible inclusion and new entry-time
-redesigns remain outside this study in \texttt{Additional\_files/legacy/}.
+\section*{1. Question and scope}
+The study compares borrowing priors for anytime-valid efficacy and futility tests in a platform with binary responses. It also compares fixed-sample frequentist and Bayesian rules and Simon's two-stage design. The operational extension permits all four calendar operations---opening or closing an entire therapy group or one cohort---and accelerated recruitment after a cohort's first efficacy rejection. The mathematical reference is \texttt{Additional\_files/framework.tex}; executable settings are in \texttt{setting.R}.
 
-A basket is a cell $c=(j,l)$ of a tumour-type $\times$ biomarker grid.
-These labels are a working application, to be confirmed for a clinical
-protocol. The current simulation has independent Bernoulli outcomes with
-constant response probability $p_c$, deterministic recruitment and immediate
-outcome observation. It implements a useful special case of the broader
-conditional framework; no clinical data or external data $D_0$ are used.
+A cohort is one cancer-type $j$ and biomarker/therapy $l$ cell. A column is one matched therapy across cancer types, the basket-trial structure; a row has different therapies for molecular subtypes within one cancer type, the umbrella structure. Every cell has its own hypothesis. The simulation assumes independent Bernoulli responses with constant cohort-specific probabilities, deterministic recruitment, immediate outcome observation, and a predeclared roster of present and future cohorts. These are modeling assumptions, not a demonstration of clinical exchangeability.
 
-\section*{2. Test and guarantee}
-Let $\mathcal G_i$ contain all observed platform data before outcome $Y_i$
-and the current basket label $c_i$. For each basket separately, test
+The legacy results identifier \texttt{basket}, such as \texttt{T2-B3}, denotes a cell. In \texttt{platform\_event(time, action, basket, cohort)}, \texttt{basket} denotes the integer therapy column and optional \texttt{cohort} its cancer-type row. Stored events use unambiguous columns \texttt{time, action, col, row}; a missing row denotes the whole therapy group.
+
+\section*{2. Primary hypotheses and predictable betting}
+For cohort $c$, the efficacy null is the conditional statement
 \[
  H_{0,c}:\quad \Prob(Y_i=1\mid\mathcal G_i)\le p_0
- \quad\hbox{for every }i\hbox{ assigned to }c.
+ \quad\text{for every patient assigned to }c,
 \]
-This is a conditional null, not merely a restriction on the average response
-rate. In the simulated independent, constant-rate setting it reduces to
-$p_c\le p_0$.
+where $\mathcal G_i$ contains the available past and the patient's assignment before its outcome. Independent fitting randomness can be included in the initial information. The simulated constant-rate model reduces this null to $p_c\le p_0$.
 
-At analysis $\tau_{c,k-1}$, fit the borrowing model to all platform data
-available then, including the basket's own earlier outcomes. Restrict its
-posterior for $p_c$ to $(p_0,1]$ and normalize:
+At the preceding analysis, fit the chosen model using only available outcomes. Restrict its distribution for $p_c$ to $(p_0,1]$, normalize it, and freeze that probability measure $\pi_{c,k-1}$ before the next block. With $y_{c,k}$ responses among $n_{c,k}$ new patients, update
 \[
- \pi_{c,k-1}(A)=
- \frac{\widetilde\pi_{c,k-1}(A\cap(p_0,1])}
-      {\widetilde\pi_{c,k-1}((p_0,1])}.
-\]
-Freeze this probability measure before the next block. For the new block
-of $n_{c,k}$ outcomes and $y_{c,k}$ responses, use
-\[
- e_{c,k}=\int
- \left(\frac p{p_0}\right)^{y_{c,k}}
- \left(\frac{1-p}{1-p_0}\right)^{n_{c,k}-y_{c,k}}
- \pi_{c,k-1}(dp),\qquad
+ e_{c,k}=\int\left(\frac p{p_0}\right)^{y_{c,k}}
+             \left(\frac{1-p}{1-p_0}\right)^{n_{c,k}-y_{c,k}}
+             \pi_{c,k-1}(dp),\qquad
  E_{c,k}=\prod_{r=1}^k e_{c,r},\quad E_{c,0}=1.
 \]
-Reject at the first scheduled analysis with $E_{c,k}\ge 1/\alpha$.
-
-\textbf{Why it is valid.} For fixed $p>p_0$ and
-$q_i=\Prob(Y_i=1\mid\mathcal G_i)\le p_0$,
+The primary efficacy decision occurs when $E_{c,k}\ge1/\alpha$. For fixed $p>p_0$ and conditional response probability $q_i\le p_0$,
 \[
- \E\!\left[
-  (p/p_0)^{Y_i}\{(1-p)/(1-p_0)\}^{1-Y_i}
-  \mid\mathcal G_i\right]
- =q_i\,p/p_0+(1-q_i)(1-p)/(1-p_0)\le1.
+ \E\!\left[(p/p_0)^{Y_i}\{(1-p)/(1-p_0)\}^{1-Y_i}\mid\mathcal G_i\right]
+ =q_i p/p_0+(1-q_i)(1-p)/(1-p_0)\le1.
 \]
-Products within a block, predictable probability mixtures and optional
-sampling preserve the non-negative supermartingale argument. Ville's
-inequality gives $\Prob_{H_{0,c}}(\sup_k E_{c,k}\ge1/\alpha)\le\alpha$.
-Borrowing-model correctness is unnecessary. The supplied prior must actually
-be normalized, supported above $p_0$ and frozen; numerical fitting randomness
-must not reveal future outcomes.
+Predictable mixtures, products and optional sampling give the nonnegative supermartingale argument. Ville's inequality yields $\Prob_{H_{0,c}}(\sup_k E_{c,k}\ge1/\alpha)\le\alpha$ per cohort. Borrowing-model correctness is unnecessary; normalization, support and predictability are necessary.
 
-The guarantee is \textbf{per basket}. There is no platform-wide family-wise
-error rate (FWER) or false discovery rate guarantee. Outcome-dependent
-delays, allocation and analysis rules require their own specification under
-the conditional null; they are not evaluated in this first simulation.
+The reverse process $E^f_c$ uses support $[0,p_1)$ and denominator $p_1>p_0$. Stop the undecided primary test for futility when $E^f_c\ge1/\beta$. Its bound is $\Prob(\text{futility})\le\beta$ under conditional response probabilities at least $p_1$. This does not bound total nonrejection at a finite sample or calendar cap. The current thresholds are $p_0=0.10$, $p_1=0.30$, $\alpha=0.05$, $\beta=0.20$, hence efficacy threshold 20 and futility threshold 5.
 
-\newpage
-\section*{3. Borrowing models and numerical implementation}
-The priors follow the eBBB code of T.~Jacobs (\texttt{LR\_evalue\_multiple}),
-with our two-way EX/NEX in place of its Stan fit. Each is fitted to all
-platform counts $(y_k,n_k)$ at the analysis, then restricted and frozen as in
-Section~2. Beta-based priors start from $\operatorname{Beta}(a_0,b_0)$,
-$a_0=b_0=1$; $R_c$ and $C_c$ are the other baskets in the same row (tumour type)
-and column (biomarker group).
+These are per-cohort guarantees. No platform-wide family-wise error or false discovery rate claim is made. Telescoping to a single mixture likelihood ratio requires coherent successive Bayesian updates of one fixed prior; fixed neighbour counts alone are insufficient when similarity weights change with the cohort's own data. The general validity proof does not require telescoping.
 
-\begin{tabularx}{\linewidth}{@{}p{3.3cm}X@{}}
+\section*{3. Calendar and recruitment policy}
+The active settings use four cancer types and three therapy groups. Both recruitment designs include therapy 3 later; the unbalanced design omits cell $(3,3)$ and has rates between 0.25 and 1, whereas balanced included cohorts have rate 1. Analyses occur every time unit. The active event options are:
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
 \toprule
-Prior & Definition\\
+Time & Action & Target & Scope\\
 \midrule
-No borrowing & $\operatorname{Beta}(a_0+y_c,\ b_0+n_c-y_c)$.\\
-Power, equal / column & Add $w_r\sum_{R_c}$ and $w_c\sum_{C_c}$ of the responses and non-responses; $(w_r,w_c)=(0.5,0.5)$ or $(0,1)$.\\
-EX/NEX & Mixture of EX $=\operatorname{Beta}(a_0,b_0)$ plus the column data and NEX $=\operatorname{Beta}(a_0,b_0)$, each updated with the own data; $\Prob(EX)=0.5$ updated by the beta-binomial likelihood of the own data.\\
-Similarity & Add every basket with data with weight $s=(1-\mathrm{JSD})^{2}$, set to 0 if $s<0.3$; JSD (base 2) between the own-data posteriors.\\
-Two-way EX/NEX & Model below, hyperparameters of eBBB (\texttt{exnex.stan}).\\
-Oracle & Point mass at $p_c$ if $p_c>p_0$, otherwise at $p_1$: an upper bound that uses the truth.\\
+20 & Open & Therapy 3 & Whole group\\
+25 & Open & Cancer type 2, therapy 3 & One cohort\\
+40 & Close & Cancer type 4, therapy 1 & One cohort\\
+60 & Close & Therapy 2 & Whole group\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Effective entry is the maximum of baseline entry and applicable opening events; effective closure is the minimum of baseline closure and applicable closing events. Closing must follow opening. Reopening and creation of new row/column levels at runtime are not supported. With entry $e$ and rate $r$, the primary recruitment arrivals are $e+i/r$, limited by the testing quota. An arrival exactly at closure is included; later arrivals are excluded. Data accrued before an off-grid closure are analysed at the next scheduled look, so the primary analysis time can be later than physical closure.
+
+The fixed primary testing cap is 30 patients. In the open-ended option the computational cap is 150 and unresolved primary tests are reported as such; scheduled closures still apply. A cohort pauses after accruing a stage or fixed-sample quota until its required analysis occurs. Simon stage-2 recruitment restarts at the stage-1 analysis, without retrospective catch-up.
+
+\section*{4. Expansion after efficacy rejection}
+Expansion means recruiting additional patients \emph{after} the cohort's first efficacy rejection. It does not mean merely exceeding a first-stage size. At rejection, retain the original decision and freeze its $E$, $E^f$, decision-time sample size and posterior summaries. The study enables an additional quota of 20 patients at twice the baseline recruitment rate. These two values are editable simulation choices, not clinical recommendations or power-calculated requirements. Direct design objects default to expansion disabled; \texttt{setting.R} explicitly enables it.
+
+The expansion clock starts at the efficacy analysis. It accrues at the accelerated rate until the additional quota or scheduled closure, whichever comes first. The exact quota arrival or deadline is the recruitment closure time, even between looks. Expansion continues after all primary hypotheses conclude. A scheduled closure overrides expansion but does not reverse rejection. If efficacy is detected at a look on or after the physical deadline, the expansion policy can be triggered without any additional patient actually being enrolled.
+
+The original futility process is frozen after rejection. It is not reused as an expansion stopping test. No new conditional-power rule or second hypothesis is introduced. Patients recruited after a primary futility decision or an unrejected testing-cap decision are not added by this policy.
+
+With expansion borrowing enabled, expansion outcomes observed in an interval may inform other undecided cohorts' \emph{next} priors. They never enter a prior used for that same interval. Disabling expansion borrowing freezes the rejected donor's fitting counts at its primary decision, while retaining expansion outcomes in its total counts. A newly opened cohort uses the prior frozen at the preceding scheduled analysis, or the initial prior before the first analysis. The original per-cohort bounds persist under these predictability conditions, but borrowing can change other cohorts' operating characteristics.
+
+\section*{5. Borrowing methods and comparators}
+\begin{tabularx}{\linewidth}{@{}p{3.1cm}X@{}}
+\toprule
+E-value method & Model and computation\\
+\midrule
+No borrowing & Own-data Beta(1,1) update, represented on the response grid.\\
+Power, equal / column & Beta update with other cohorts' counts at row/column weights $(0.5,0.5)$ or $(0,1)$.\\
+Conjugate EX/NEX & EX pools the other column cohorts and NEX does not; component weights update by the own-data marginal likelihood. This is a closed-form mixture, not the hierarchical EXNEX model.\\
+Hierarchical EXNEX & One-way EX/NEX separately per therapy: EX logit response has mean $\mu$ and SD $\tau$, or a separate NEX prior. Finite-grid quadrature integrates the hyperparameters.\\
+Similarity & Own-data Beta update with other cohorts weighted by $(1-\mathrm{JSD})^2$, set to zero below 0.3. Weights can change as own data change.\\
+Two-way EX/NEX & EX logit response is $\mu+a_j+b_l+\varepsilon_{jl}$, or a separate NEX component. Metropolis-within-Gibbs and Rao--Blackwellised grid probabilities approximate the posterior.\\
+Oracle & Point mass at the true active rate, or $p_1$ for null cohorts. A truth-informed benchmark, not a universal finite-sample power bound.\\
 \bottomrule
 \end{tabularx}
 
-\textbf{Two-way EX/NEX.} With $\theta_c=\logit(p_c)$ and, independently,
-$\delta_c\sim\operatorname{Bernoulli}(0.5)$:
-\[
- \delta_{jl}=1:\ \theta_{jl}=\mu+a_j+b_l+\varepsilon_{jl},\quad
- a_j\sim N(0,\sigma_a^2),\ b_l\sim N(0,\sigma_b^2),\ \varepsilon_{jl}\sim N(0,\sigma_e^2);
- \qquad \delta_c=0:\ \theta_c\sim N(\logit p_0,2^2),
-\]
-with $\mu\sim N(\logit p_0,2^2)$ on $[-10,6]$, $\sigma_a,\sigma_b\sim\HN(1)$ and
-$\sigma_e\sim\HN(0.5)$; no sum-to-zero constraint. Missing cells are excluded;
-included baskets without outcomes still receive borrowing.
+One-way settings use EX weight 0.5, $\mu\sim N(\logit p_0,10^2)$ and $\tau\sim\HN(1)$ before numerical truncation, and NEX logit mean $\logit(0.2)$ with SD 2.5. The implemented $\mu$ grid is $[-8,4]$ and $\tau$ grid is bounded by 4, so it approximates a truncated model. With this diffuse $\mu$ prior, about 55\% of its untruncated mass lies outside $[-8,4]$. Matching JAGS requires matched priors and bounds; quadrature is not an exact computation of the untruncated continuous posterior.
 
-\textbf{Comparators (not e-values).} One analysis per basket at 30 patients: an
-exact binomial test at level $\alpha$ (reject from 7/30), and Bayesian tests
-without borrowing ($\operatorname{Beta}(1,1)$) and with one-way EXNEX (Zhou and
-Ji, 2021) that reject when $\Prob(p>p_0\mid\text{data})>\gamma$, with $\gamma$
-calibrated under the global null only.
+The two-way hyperparameters are $\mu\sim N(\logit p_0,2^2)$, half-normal scales 1 for row/column SDs and 0.5 for interaction SD, and NEX logit SD 2. The production MCMC setting is two chains, 500 burn-in and 1,000 retained iterations per chain. A posterior-engine call can process many distinct trial data states, with identical states sharing a fit. An expansion-only look after all primary decisions requires no new fit.
 
-\textbf{Computation.} The $\theta$ grid has width $0.05$ on $[-10,6]$, with
-$\logit(p_0)$ at a cell boundary; the e-process sums normalized weights at the
-support points $p_g>p_0$ directly. A Beta prior is put on the grid as its
-density at the cell midpoints times the cell widths (tails into the end cells);
-its block factors agree with the closed form of eBBB within $3\cdot10^{-4}$
-(relative). The oracle's points are added to the grid, so it is exact. Two-way
-fitting uses Metropolis-within-Gibbs with a Rao--Blackwellised grid
-distribution (two chains, 500 burn-in and 1,000 retained draws), SD grids,
-interpolation and a coarser reconstruction lattice; its accuracy affects
-borrowing and power, not validity.
+The four comparators are an exact binomial test at 30 patients, Simon's optimal two-stage design (stop with at most 1 response among 10; otherwise reject with more than 5 among 29), a Beta(1,1) posterior-probability rule at 30, and a pooled one-way EXNEX posterior-probability rule. Incomplete required samples do not permit comparator efficacy rejection. Pooled EXNEX uses a common final look for quota-eligible cohorts, with administratively incomplete cohorts recorded at their own closing look using the then-available data. Enabled post-rejection expansion applies to comparators too.
 
-\section*{4. Simulation design already defined in the code}
-\begin{tabularx}{\linewidth}{@{}p{3.3cm}X@{}}
-\toprule
-Setting & Current implementation\\
-\midrule
-Hypotheses, horizon & $p_0=0.10$, reference alternative $p_1=0.30$, $\alpha=0.05$ per basket; at most 30 patients per basket.\\
-Grid & $J=4$ tumour types $\times$ $L=3$ biomarker groups, as in eBBB.\\
-Balanced recruitment & 12 cells, one patient per time unit per basket, all open at time zero.\\
-Unbalanced recruitment & 11 cells, $(3,3)$ absent; rates 1, 0.5 or 0.25, falling with tumour type and biomarker group; basket $(2,3)$ opens at time 20.\\
-Analyses & Global analyses every five time units; block sizes can differ across baskets.\\
-Stopping & Reject at $E\ge20$, otherwise continue to 30 patients (efficacy or $n_{\max}$, as in eBBB).\\
-\bottomrule
-\end{tabularx}
+Bayesian no-borrowing calibration is exact at the complete quota. EXNEX calibration uses the actual predecision counts implied by the calendar; with unequal counts it selects the largest per-eligible-cohort empirical global-null cutoff. This targets the calibration sample and supplies neither a population nor a mixed-scenario guarantee. Expansion starts after the pooled comparator's primary efficacy analysis, so its outcomes are excluded from that calibration.
 
-Eleven response patterns: the four of eBBB (global null, biomarker~1 active,
-interaction: biomarker~1 active except tumour type~4, all active) and tumour
-type~1 active, one active basket, tumour type~1 and biomarker~1 active,
-additive logit effects, diagonal interaction, mixed active/null cells and
-strong heterogeneity. With two recruitment designs and seven e-value methods
-plus three comparators this gives 220 study cells. Methods share potential patient outcomes within a run. At each
-analysis new evidence uses the previous frozen prior; all observed counts,
-including stopped baskets, then inform the next prior.
+\section*{6. Outputs, numerical limits and validation}
+Primary error and power use the original decision. Report \texttt{n\_decision}, \texttt{n\_expansion}, and total \texttt{n} separately, with $n=n_{\mathrm{decision}}+n_{\mathrm{expansion}}$. Report primary analysis time \texttt{time} and recruitment closure \texttt{time\_close}, plus distinct decision/closure reasons. \texttt{expanded} means $n_{\mathrm{expansion}}>0$; \texttt{expansion\_triggered} records the policy trigger and may be true with zero actual additional recruitment. Decision-time posterior intervals describe the primary data, not the final expanded sample.
 
-\emph{Differences from eBBB by design:} calendar-time recruitment with global
-analyses (eBBB: one stream of 800 patients), $p_0,p_1=0.10,0.30$ (eBBB
-$0.30,0.50$), $n_{\max}=30$ (eBBB 100), Beta priors on the grid, and the two-way
-model by our sampler rather than Stan.
+Monte Carlo summaries should retain the trial as the unit for within-platform dependence. Shared stochastic fits at identical trial states can create additional dependence across replicates; independent batches of fitting seeds are needed to assess that source of numerical-policy uncertainty. The present code has 11 response scenarios, two recruitment designs and 12 methods, with 1,000 trials per cell as the configured production setting. This specification reports no new production run or expanded-policy operating characteristics.
 
-\emph{Optional open-ended variant} (\texttt{simulate.R open}): no maximum per
-basket; stop at $E\ge20$ or for futility at $E^f\ge1/\beta=5$, where $E^f$
-tests $p\ge p_1$ with the posterior restricted to $[0,p_1)$ (framework.tex,
-Proposition~2; the oracle bets on $p_c$ if $p_c<p_1$, otherwise $p_0$); 150
-patients only end the computation. Details:
-\texttt{Additional\_files/docs/open-ended-design.md}.
+The implemented prior is a normalized finite mixture. Its likelihood-ratio sum defines the actual betting factor; approximation of a continuous posterior can alter borrowing and decisions without defeating the support/predictability argument. Extended-count Beta cell probabilities now use log-domain tail calculations to reduce underflow; a dedicated regression covers the affected numerical regime.
 
-\newpage
-\section*{5. Outputs and interpretation}
-\texttt{simulate.R} runs the study with the settings in \texttt{setting.R} and
-saves all trials as one data frame (\texttt{results.Rdata});
-\texttt{additional\_functions.R} contains the e-value (Part 1), the borrowing
-models (Part 2), the simulation (Part 3) and the summaries (Part 4);
-\texttt{create\_plots.R} makes the figures and a table of means with
-standard-error intervals.
-Reference quadrature and JAGS calculations are validation tools in
-\texttt{Additional\_files/validation/}, not study comparators.
+Independent checks enumerate literal arrival times for all four calendar scopes; retain rejection under adverse expansion outcomes; verify the new expansion clock, exact quota and scheduled override; continue expansion after all primary decisions; test first-block and expansion-donor predictability; and compare common patient prefixes across methods. The standalone schedule check exercises the active calendar with each method and both recruitment designs, with a stated fixed Bayesian EXNEX threshold for operational sanity. It is not a production or calibration study.
 
-The study writes per-basket rejection rates and their Monte Carlo standard
-errors, expected sample size and decision time, signed posterior bias,
-empirical 90\% posterior-interval coverage, posterior EX probability and
-restricted-prior means. Platform summaries include FWER, average power among
-active baskets, probability of any active rejection, probability all decisions
-are correct, expected total sample size and duration. Mean absolute
-estimation error is labelled separately from bias.
-Posterior coverage and EX probabilities are diagnostics, not additional
-frequentist guarantees. A dedicated \emph{false borrowing} measure is not yet
-implemented.
+\textbf{Execution status.} New calendar/expansion checks require an observed R-enabled run. No new pass count is asserted here. Historical validation CSVs and timings describe their original policy unless regenerated. In the saved JAGS replay, terminal efficacy labels agreed in 24/24 EXNEX and 23/24 two-way cohorts, while first efficacy/futility actions and times agreed in 22/24 and 21/24. Production-stopped histories cannot establish complete counterfactual JAGS policies; the operational update does not resolve that reference comparison.
 
-Report each null basket's type I error separately; FWER can exceed $\alpha$.
-The observed maximum over null baskets is a descriptive summary with its own
-Monte Carlo variability. For 1,000 independent replications, a rejection rate
-of 0.05 has standard error about $0.0069$; small differences cannot support
-strong comparative claims. Outcome and fitting seeds come from disjoint
-ranges per simulation cell, and every cell simulates all its trials in one
-process, so results do not depend on the number of cores. Record seeds,
-code version and session details.
-
-\section*{6. Review and validation status}
-\textbf{A simulator defect was corrected on 26 November 2026.}
-The original initialization reshaped a basket-by-support prior matrix before
-replicating trials. With multiple trials per worker, this moved weights
-between support points and could break normalization. It now copies prior
-rows directly and checks the assembled weights. Three new regressions compare
-initial factors with direct mixture calculations, check the copied prior
-means, and compare batched trials with the same fixed-outcome trials run
-individually. Single-trial/single-worker chunking was also corrected.
-
-\textbf{Independently checked evidence.}
-GitHub Actions run \href{https://github.com/HenkvdPol/E-BBB-3/actions/runs/45805989231}{45805989231}
-for correction commit \texttt{d0b8d5b} parsed 39 R files and reported
-\textbf{69 passes, zero failures and one skipped slow-reference group}.
-The legacy executable files are byte-identical to the earlier base after
-relocation. No local R execution was available for this review; the R
-execution evidence comes from the recorded CI log.
-
-The exact-path tests enumerate $6^6$ block-count paths for one null basket
-under selected other-basket histories. Their rejection probabilities are
-0.0059--0.0073 at $\alpha=0.05$. They call the borrowing engines and factor
-calculation directly, so they did not detect the simulator batching defect.
-These finite examples check implementation; the theorem provides the general
-validity argument.
-
-The checked-in posterior-validation data cover 22 fixed data states.
-Independent recomputation reproduced the saved comparison summaries.
-For baskets with at least 15 observations, reported typical production versus
-reference differences in restricted means are about 0.0004--0.0007; sparse
-states show differences up to about 0.009, with some block-factor differences
-around 12--15\%. This supports further evaluation, not a claim of unbiased
-MCMC or exact continuous-posterior computation. The author's earlier
-70/70 slow-suite and two-trial study smoke run are separate reported results;
-the full operating-characteristic study remains unrun.
-
-\section*{7. Next step within the agreed scope}
-Keep this framework study fixed. A timing pilot (20 trials per cell,
-\texttt{docs/timing-pilot.md}) predicts about 4.4 (fixed) and 5.8 (open)
-CPU hours at 1,000 trials per cell, under one hour per horizon on 8 cores;
-twice this is a safe bound. \emph{After approval}, choose the replication
-count (Monte Carlo SE 0.0069 at a rate of 0.05 for 1,000 trials) and run the
-study on the cluster. Grid resolution and retained MCMC draws on sparse and
-heterogeneous states remain to be checked.
-
-Hyperprior sensitivity remains pending. Partial exchangeability, new entry
-events, delays, drift, adaptive allocation and the older comparator families
-belong to subsequent work. The background paper by Baas, ter Schure and
-van Rosmalen (2026), \href{https://arxiv.org/abs/2605.28653}{arXiv:2605.28653},
-motivates e-value trial design; its design-optimal comparators are deferred
-here. Implementation decisions, review evidence and limitations are recorded
-in \texttt{Additional\_files/}.
+\textbf{Reproduction.} From the repository root, run the base-R test harness and the standalone schedule script:
+\begin{verbatim}
+Rscript Additional_files/tests/run_tests.R
+Rscript Additional_files/validation/platform_schedule_checks.R
+Rscript Additional_files/validation/platform_definition_checks.R --quick
+\end{verbatim}
+The implementation and full policy explanation are in \texttt{additional\_functions.R}, \texttt{setting.R}, and \texttt{Additional\_files/docs/platform-definition.md}. A separate independent-review prompt is supplied in \texttt{Additional\_files/docs/claude-validation-prompt.md}. Data-dependent additions, new model levels, reopening, response delays, resource-constrained allocation and platform multiplicity remain separately specified extensions.
 \end{document}

@@ -462,6 +462,14 @@ engine_by_group <- function(engine, group, name = NULL){
 ################################################################################
 # eBBB priors: log probability of every grid cell under Beta distributions
 ################################################################################
+logspace_add <- function(a, b){
+  # In particular, (-Inf) + (-Inf) in probability space is log(0), not NaN.
+  out <- pmax(a, b)
+  finite <- is.finite(out)
+  out[finite] <- out[finite] + log1p(exp(-abs(a[finite] - b[finite])))
+  return(out)
+}
+
 beta_cells <- function(grid, a, b){
   # a, b = Beta parameters, one pair per row (vectors)
   # Returns (rows x cells): log density at the cell midpoint + log cell width (in p),
@@ -472,8 +480,8 @@ beta_cells <- function(grid, a, b){
   width <- plogis(grid$upper) - plogis(grid$lower)
   out <- outer(a - 1, log(grid$p)) + outer(b - 1, log(1 - grid$p)) - lbeta(a, b) +
     rep(log(width), each = length(a))
-  out[, 1] <- log(exp(out[, 1]) + pbeta(plogis(grid$lower[1]), a, b))
-  out[, G] <- log(exp(out[, G]) + pbeta(plogis(grid$upper[G]), a, b, lower.tail = FALSE))
+  out[, 1] <- logspace_add(out[, 1], pbeta(plogis(grid$lower[1]), a, b, log.p = TRUE))
+  out[, G] <- logspace_add(out[, G], pbeta(plogis(grid$upper[G]), a, b, lower.tail = FALSE, log.p = TRUE))
   return(out)
 }
 
@@ -613,8 +621,7 @@ engine_ebbb <- function(grid, layout, method, a0 = 1, b0 = 1, w_row = 0, w_col =
         wE <- 1 / (1 + exp(lwN - lwE))
         lE <- log(wE) + beta_cells(grid, aE + y, bE + n - y)
         lN <- log(1 - wE) + beta_cells(grid, a0 + y, b0 + n - y)
-        mx <- pmax(lE, lN)
-        lp[i, k, ] <- mx + log(exp(lE - mx) + exp(lN - mx))
+        lp[i, k, ] <- logspace_add(lE, lN)
         pex[i, k] <- wE
       }
 
@@ -1098,51 +1105,209 @@ engine_twoway <- function(grid, layout, pbar, n_max, prior = twoway_prior(grid$p
 # Number of patients of every basket at time t
 ################################################################################
 planned_n <- function(design, t){
-  return(pmin(design$n_sim, floor(design$rate * pmax(0, t - design$entry) + 1e-9)))
+  # Arrivals at the closing time are included; no arrivals occur afterwards.
+  limit <- if(is.null(design$n_test)) design$n_sim else design$n_test
+  close <- if(is.null(design$close_time)) Inf else design$close_time
+  return(pmin(limit, floor(design$rate * pmax(0, pmin(t, close) - design$entry) + 1e-9)))
+}
+
+################################################################################
+# A scheduled basket (therapy group) or cohort event
+################################################################################
+platform_event <- function(time, action, basket, cohort = NA_integer_){
+  # basket = column/therapy group; cohort = row/cancer type, NA for the whole group.
+  # Hypothesis tests remain per cell, whose legacy identifier is layout$basket.
+  size <- max(length(time), length(action), length(basket), length(cohort))
+  if(!size || any(!c(length(time), length(action), length(basket), length(cohort)) %in% c(1L, size))){
+    stop("event arguments must have length one or a common length")
+  }
+  return(data.frame(time = rep_len(time, size), action = rep_len(action, size),
+                    col = rep_len(basket, size), row = rep_len(cohort, size),
+                    stringsAsFactors = FALSE))
 }
 
 ################################################################################
 # Complete and check a design
 ################################################################################
 complete_design <- function(design){
-  # design = list with
-  #   layout = grid_layout; n_max = maximum per basket (Inf: open-ended, no maximum)
-  #   rate, entry = patients per time unit and opening time per basket
-  #   look_every = time between analyses; alpha = type I error per basket
-  #   prior_form = "grid" (restricted posterior) or "beta" (scaled Beta benchmark)
-  #   futility = "unreachable" (default): stop when 1/alpha cannot be reached by n_max
-  #                                       even if all remaining patients respond;
-  #              "evalue": stop when the futility e-value reaches 1/beta (needs p1, beta);
-  #              "none"
-  #   n_cap = simulation horizon, required when n_max = Inf. It only ends the
-  #           computation: baskets still recruiting there are reported as 'open'.
-  K <- nrow(design$layout)
-  for(v in c("n_max", "rate", "entry")){
-    design[[v]] <- rep_len(design[[v]], K)
+  # n_max/n_cap limit the original test. Expansion has its own additional quota.
+  # Direct calls default to expansion disabled; setting.R enables the study policy.
+  if(!is.list(design) || !is.data.frame(design$layout) ||
+     !all(c("row", "col", "basket") %in% names(design$layout))){
+    stop("design needs a layout with row, col and basket columns")
   }
+  K <- nrow(design$layout)
+  if(K < 1L || anyNA(design$layout[, c("row", "col", "basket")]) ||
+     anyDuplicated(design$layout[, c("row", "col")]) || anyDuplicated(design$layout$basket)){
+    stop("layout must contain unique, nonmissing cohorts")
+  }
+  for(v in c("row", "col")){
+    x <- design$layout[[v]]
+    if(!is.numeric(x) || any(!is.finite(x) | x < 1 | x != floor(x))) stop("layout levels must be positive integers")
+  }
+  vector_arg <- function(x, name, default = NULL, infinite = FALSE, minimum = 0, integer = FALSE){
+    if(is.null(x)) x <- default
+    if(!is.numeric(x) || !length(x) %in% c(1L, K) || anyNA(x) ||
+       any(x < minimum) || any(if(infinite) x == -Inf else !is.finite(x)) ||
+       (integer && any(is.finite(x) & x != floor(x)))){
+      stop(name, " must have length one or the number of cohorts, with valid ",
+           if(integer) "integer " else "", "values")
+    }
+    rep_len(x, K)
+  }
+  scalar_probability <- function(x, name){
+    if(!is.numeric(x) || length(x) != 1L || !is.finite(x) || x <= 0 || x >= 1){
+      stop(name, " must be a scalar strictly between zero and one")
+    }
+  }
+  design$n_max <- vector_arg(design$n_max, "n_max", infinite = TRUE, minimum = 1, integer = TRUE)
+  design$rate <- vector_arg(design$rate, "rate", minimum = .Machine$double.xmin)
+  design$entry <- vector_arg(design$entry, "entry", default = 0)
+  design$close_time <- vector_arg(design$close_time, "close_time", default = Inf, infinite = TRUE)
+  if(!is.numeric(design$look_every) || length(design$look_every) != 1L ||
+     !is.finite(design$look_every) || design$look_every <= 0){
+    stop("look_every must be one finite positive time interval")
+  }
+  scalar_probability(design$alpha, "alpha")
   if(is.null(design$prior_form)){
     design$prior_form <- "grid"
+  }
+  if(length(design$prior_form) != 1L || !design$prior_form %in% c("grid", "beta")){
+    stop("prior_form must be 'grid' or 'beta'")
   }
   if(is.null(design$futility)){
     design$futility <- "unreachable"
   }
-  if(!design$futility %in% c("unreachable", "evalue", "none")){
+  if(length(design$futility) != 1L || !design$futility %in% c("unreachable", "evalue", "none")){
     stop("futility must be 'unreachable', 'evalue' or 'none'")
   }
-  if(design$futility == "evalue" && (is.null(design$p1) || is.null(design$beta))){
-    stop("e-value futility needs p1 and beta")
+  if(design$futility == "evalue"){
+    scalar_probability(design$p1, "p1")
+    scalar_probability(design$beta, "beta")
+    if(!is.null(design$p0) && design$p1 <= design$p0) stop("futility needs p1 > p0")
   }
   if(any(is.infinite(design$n_max)) && is.null(design$n_cap)){
     stop("open-ended design (n_max = Inf): set the simulation horizon n_cap")
   }
-
-  # Patients simulated per basket
-  if(is.null(design$n_cap)){
-    design$n_sim <- design$n_max
-  }else{
-    design$n_sim <- pmin(design$n_max, design$n_cap)
+  if(!is.null(design$n_cap)){
+    design$n_cap <- vector_arg(design$n_cap, "n_cap", minimum = 1, integer = TRUE)
   }
+  design$n_test <- if(is.null(design$n_cap)) design$n_max else pmin(design$n_max, design$n_cap)
+
+  events <- design$events
+  if(is.null(events)) events <- data.frame(time = numeric(), action = character(), col = integer(), row = integer())
+  if(!is.data.frame(events) || !all(c("time", "action", "col", "row") %in% names(events))){
+    stop("events must be a data.frame with time, action, col and row")
+  }
+  if(nrow(events)){
+    if(!is.numeric(events$time) || anyNA(events$time) || any(!is.finite(events$time) | events$time < 0) ||
+       anyNA(events$action) || any(!events$action %in% c("open", "close")) ||
+       !is.numeric(events$col) || anyNA(events$col) || any(!is.finite(events$col) | events$col < 1 | events$col != floor(events$col)) ||
+       !(is.numeric(events$row) || (is.logical(events$row) && all(is.na(events$row)))) ||
+       any(!is.na(events$row) & (!is.finite(events$row) | events$row < 1 | events$row != floor(events$row)))){
+      stop("events need finite nonnegative times, open/close actions and valid column/row levels")
+    }
+    key <- paste(events$action, events$col, ifelse(is.na(events$row), "all", events$row), sep = ":")
+    if(anyDuplicated(key)) stop("duplicate event actions for a target are not allowed; reopening a closed cohort is not supported")
+    for(i in seq_len(nrow(events))){
+      target <- design$layout$col == events$col[i]
+      if(!is.na(events$row[i])) target <- target & design$layout$row == events$row[i]
+      if(!any(target)) stop("event targets no cohort in this design: row ", events$row[i], ", col ", events$col[i])
+      if(events$action[i] == "open"){
+        design$entry[target] <- pmax(design$entry[target], events$time[i])
+      }else{
+        design$close_time[target] <- pmin(design$close_time[target], events$time[i])
+      }
+    }
+  }
+  if(any(design$close_time <= design$entry)) stop("every cohort must close strictly after its effective opening time")
+  design$events <- events
+
+  expansion <- design$expansion
+  if(is.null(expansion)) expansion <- list()
+  if(!is.list(expansion) || any(!names(expansion) %in% c("enabled", "additional_n", "rate_multiplier", "borrow"))){
+    stop("expansion must specify enabled, additional_n, rate_multiplier and/or borrow")
+  }
+  if(is.null(expansion$enabled)) expansion$enabled <- FALSE
+  if(is.null(expansion$borrow)) expansion$borrow <- TRUE
+  for(v in c("enabled", "borrow")){
+    if(!is.logical(expansion[[v]]) || length(expansion[[v]]) != 1L || is.na(expansion[[v]])){
+      stop("expansion$", v, " must be TRUE or FALSE")
+    }
+  }
+  expansion$additional_n <- vector_arg(expansion$additional_n, "expansion$additional_n", default = 20, integer = TRUE)
+  expansion$rate_multiplier <- vector_arg(expansion$rate_multiplier, "expansion$rate_multiplier", default = 2, minimum = 1)
+  design$expansion <- expansion
+  design$n_sim <- design$n_test + if(expansion$enabled) expansion$additional_n else 0
+  if(any(!is.finite(design$n_sim) | design$n_sim > .Machine$integer.max)) stop("patient simulation limits must be finite representable integers")
   return(design)
+}
+
+################################################################################
+# Preflight the complete simulation study before calibration or sampling
+################################################################################
+validate_simulation_design <- function(recruitment, scenarios, models, horizon){
+  if(!horizon %in% c("fixed", "open") || length(horizon) != 1L) stop("invalid study horizon")
+  if(length(J) != 1L || length(L) != 1L || any(!is.finite(c(J, L))) ||
+     any(c(J, L) < 1 | c(J, L) != floor(c(J, L)))) stop("J and L must be positive integers")
+  valid_names <- function(x){is.list(x) && length(x) > 0L && !is.null(names(x)) &&
+      all(nzchar(names(x))) && !anyDuplicated(names(x))}
+  if(!valid_names(recruitment) || !valid_names(scenarios)) stop("recruitment and scenarios need unique nonempty names")
+  known <- c("no borrowing", "power, equal", "power, column", "EX/NEX", "EXNEX", "similarity", "two-way EX/NEX", "oracle",
+             "none", "one-way EXNEX", "one-way EXNEX, scaled Beta", "two-way EXNEX",
+             "frequentist: binomial test", "frequentist: Simon two-stage", "Bayesian: no borrowing", "Bayesian: EXNEX")
+  if(!is.character(models) || !length(models) || anyNA(models) || anyDuplicated(models) || any(!models %in% known)){
+    stop("models must be unique supported method names")
+  }
+  all <- grid_layout(J, L)
+  if(any(models %in% c("frequentist: binomial test", "Bayesian: no borrowing", "Bayesian: EXNEX")) &&
+     (!is.numeric(n_fixed) || length(n_fixed) != 1L || !is.finite(n_fixed) || n_fixed < 1 || n_fixed != floor(n_fixed))){
+    stop("n_fixed must be a positive integer")
+  }
+  simon_plan <- if("frequentist: Simon two-stage" %in% models) simon_design(p0, p1, alpha, beta, type = simon_type) else NULL
+  rows <- list()
+  for(r in names(recruitment)){
+    rec <- recruitment[[r]]
+    if(!is.numeric(rec$rate) || length(rec$rate) != nrow(all) || !is.numeric(rec$entry) || length(rec$entry) != nrow(all)){
+      stop("recruitment ", r, " must give rate and entry for every grid cell")
+    }
+    selected <- !is.na(rec$rate)
+    if(!any(selected) || anyNA(rec$entry[selected])) stop("recruitment ", r, " has no cohorts or a missing entry time")
+    for(s in names(scenarios)){
+      p <- scenarios[[s]]
+      if(!is.numeric(p) || length(p) != nrow(all) || anyNA(p[selected]) || any(!is.finite(p[selected]) | p[selected] < 0 | p[selected] > 1)){
+        stop("scenario ", s, " must supply response probabilities in [0,1] for every included cohort")
+      }
+    }
+    for(m in models){
+      d <- complete_design(make_design(rec, m, horizon))
+      max_before_close <- pmin(d$n_test, floor(d$rate * (d$close_time - d$entry) + 1e-9))
+      if(m == "frequentist: Simon two-stage"){
+        # Best-case capacity conditional on passing stage one, with its pause.
+        t1 <- ceiling((d$entry + simon_plan$n1 / d$rate) / d$look_every - 1e-9) * d$look_every
+        can_stage1 <- max_before_close >= simon_plan$n1
+        max_before_close[can_stage1] <- pmin(d$n_test[can_stage1], simon_plan$n1 +
+          floor(d$rate[can_stage1] * pmax(0, d$close_time[can_stage1] - t1[can_stage1]) + 1e-9))
+      }
+      quota <- if(m == "frequentist: Simon two-stage") simon_plan$n else
+        if(comparator_type(m) != "e-value") n_fixed else d$n_test
+      initial_quota <- if(m == "frequentist: Simon two-stage") simon_plan$n1 else quota
+      status <- ifelse(max_before_close == 0, "NO_PATIENT_BEFORE_CLOSE",
+        ifelse(max_before_close < initial_quota, "ADMIN_BEFORE_INITIAL_QUOTA",
+          ifelse(max_before_close < quota, "ADMIN_BEFORE_FINAL_QUOTA", "PASS")))
+      rows[[length(rows) + 1L]] <- data.frame(recruitment = r, model = m, horizon = horizon,
+        cohort = d$layout$basket, basket_group = d$layout$col, row = d$layout$row,
+        entry = d$entry, close_time = d$close_time, rate = d$rate,
+        n_test = d$n_test, n_sim = d$n_sim, max_before_close = max_before_close,
+        initial_quota = initial_quota, final_quota = quota,
+        expansion_enabled = d$expansion$enabled, additional_n = d$expansion$additional_n,
+        rate_multiplier = d$expansion$rate_multiplier, expansion_borrow = d$expansion$borrow,
+        status = status, stringsAsFactors = FALSE)
+    }
+  }
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  return(out)
 }
 
 ################################################################################
@@ -1182,63 +1347,68 @@ pairs_logpost <- function(fit, ix, S){
 ################################################################################
 simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = NULL, X = NULL,
                             trace = FALSE){
-  # p_true = true response rate per basket
-  # design = see complete_design; engine = borrowing model
-  # n_sim = number of trials (simulated together)
-  # seed = seed of the patient outcomes
-  # fit_seed = seed of the borrowing model (default seed + 10^6); a separate stream,
-  #            so the model's sampling never reuses the outcome stream
-  # X = optional (trials x baskets x patients) outcomes, instead of simulating them
-  # trace = keep the e-values and prior means at every analysis
-  #
-  # Global analyses at look_every, 2 look_every, ... At every analysis:
-  #   1. every recruiting basket multiplies E (and E^f) by the factor of the patients
-  #      since the previous analysis, with the prior frozen at the previous analysis;
-  #   2. decisions: reject if E >= 1/alpha; futility; complete at a finite n_max;
-  #      'open' at the simulation horizon n_cap;
-  #   3. the borrowing model is fitted to ALL platform data (stopped baskets included)
-  #      and gives the priors of the next block.
-  # So every prior depends on the data before its block only, and is frozen during it.
+  # The primary test and enrollment are separate. At each scheduled look:
+  # accrue only inside each window; use the previous frozen priors for primary
+  # factors; latch first decisions; then refit for subsequent blocks.
+  # After efficacy, freeze the original E/Ef and optionally recruit an accelerated
+  # additional quota. Expansion outcomes may inform other cohorts' NEXT priors.
   design <- complete_design(design)
-  if(is.null(fit_seed)){
-    fit_seed <- seed + 10^6
-  }
+  if(is.null(fit_seed)) fit_seed <- seed + 10^6
   grid <- engine$grid
   K <- nrow(design$layout)
   S <- n_sim
-  nmx <- matrix(design$n_max, S, K, byrow = TRUE)
-  ncap <- matrix(design$n_sim, S, K, byrow = TRUE)
+  if(!is.numeric(S) || length(S) != 1L || !is.finite(S) || S < 1 || S != floor(S)) stop("n_sim must be a positive integer")
+  if(!is.numeric(p_true) || !length(p_true) %in% c(1L, K) || anyNA(p_true) ||
+     any(!is.finite(p_true) | p_true < 0 | p_true > 1)) stop("p_true must contain one probability per cohort")
+  p_true <- rep_len(p_true, K)
+  if(design$futility == "evalue" && design$p1 <= grid$p0) stop("futility needs p1 > p0")
+  mat <- function(x) matrix(x, S, K, byrow = TRUE)
+  nmx <- mat(design$n_max)
+  ncap <- mat(design$n_test)
+  entry <- mat(design$entry)
+  deadline <- mat(design$close_time)
+  extra <- mat(design$expansion$additional_n)
+  fast_rate <- mat(design$rate * design$expansion$rate_multiplier)
 
-  # Outcomes of patient i of basket k in trial s, and their cumulative sums
+  # Generate all potential outcomes before any fitting draws. The array's patient
+  # prefix is common to every method with the same S, K and outcome seed.
   if(is.null(X)){
     set.seed(seed)
     X <- array(runif(S * K * max(design$n_sim)) < rep(p_true, each = S),
                c(S, K, max(design$n_sim)))
   }
-  CY <- array(0L, c(S, K, dim(X)[3] + 1))
-  for(i in seq_len(dim(X)[3])){
-    CY[, , i + 1] <- CY[, , i] + X[, , i]
+  if(length(dim(X)) != 3L || any(dim(X)[1:2] != c(S, K)) || dim(X)[3] < max(design$n_sim) ||
+     anyNA(X) || any(!X %in% c(0, 1))) stop("X must supply binary outcomes for all trials, cohorts and required patients")
+  CY <- array(0L, c(S, K, dim(X)[3] + 1L))
+  for(i in seq_len(dim(X)[3])) CY[, , i + 1L] <- CY[, , i] + X[, , i]
+  observed_y <- function(N){
+    matrix(CY[cbind(rep(seq_len(S), K), rep(seq_len(K), each = S), as.vector(N) + 1L)], S, K)
   }
 
-  # Thresholds and analysis times
   thr <- log(1 / design$alpha)
-  lmax <- log(1 / grid$p0)   # largest log factor per patient (all respond)
+  lmax <- log(1 / grid$p0)
   efut <- design$futility == "evalue"
   if(efut){
     fut <- futility_side(grid, design$p1)
     thr_f <- log(1 / design$beta)
   }
-  times <- seq(design$look_every,
-               max(design$entry + design$n_sim / design$rate) + design$look_every,
-               by = design$look_every)
+  test_end <- pmin(design$close_time, design$entry + design$n_test / design$rate)
+  last_test <- max(ceiling(test_end / design$look_every - 1e-9) * design$look_every)
+  duration_extra <- if(design$expansion$enabled) max(design$expansion$additional_n /
+                         (design$rate * design$expansion$rate_multiplier)) else 0
+  final_time <- last_test + duration_extra + 2 * design$look_every
+  if(!is.finite(final_time)) stop("calendar horizon is not finite")
+  times <- seq(design$look_every, final_time, by = design$look_every)
 
-  # State of every basket. status: 0 recruiting, 1 rejected, 2 stopped for futility,
-  # 3 complete at n_max, 4 open at the simulation horizon
-  n <- matrix(0L, S, K)
-  y <- matrix(0L, S, K)
-  logE <- matrix(0, S, K)
-  logEf <- matrix(0, S, K)
+  # status describes the ORIGINAL test: 0 undecided, 1 efficacy, 2 futility,
+  # 3 testing cap, 4 computational cap, 5 scheduled closure without rejection.
+  n <- y <- matrix(0L, S, K)
+  logE <- logEf <- matrix(0, S, K)
   status <- matrix(0L, S, K)
+  expanding <- expansion_triggered <- closed_scheduled <- matrix(FALSE, S, K)
+  n_decision <- y_decision <- matrix(NA_real_, S, K)
+  time_close <- matrix(NA_real_, S, K)
+  decision_reason <- closure_reason <- matrix(NA_character_, S, K)
   res <- list(time = matrix(NA_real_, S, K), post_mean = matrix(NA_real_, S, K),
               p_above = matrix(NA_real_, S, K), ci_lo = matrix(NA_real_, S, K),
               ci_hi = matrix(NA_real_, S, K), pex = matrix(NA_real_, S, K),
@@ -1246,14 +1416,9 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
 
   make_prior <- function(lp){
     w <- restrict(lp, grid)
-    if(design$prior_form == "beta"){
-      w <- scaled_beta(w, grid)
-    }
+    if(design$prior_form == "beta") w <- scaled_beta(w, grid)
     return(w)
   }
-
-  # Priors of the first block: fitted to the empty platform (the same for all trials).
-  # W has one row per (trial, basket): row s + (k - 1) S.
   fit <- priors_and_summaries(engine, n, n, matrix(TRUE, S, K), fit_seed)
   lp_first <- pairs_logpost(fit, (seq_len(K) - 1L) * S + 1L, S)
   W <- make_prior(lp_first)[rep(seq_len(K), each = S), , drop = FALSE]
@@ -1265,67 +1430,101 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
 
   tr <- list()
   for(a in seq_along(times)){
-    act <- status == 0
+    t <- times[a]
+    act <- status == 0L
+    if(!any(act | expanding)) break
 
-    # New patients since the previous analysis
+    # Recruitment during testing follows its compiled window and testing cap.
     n_new <- n
-    n_new[act] <- matrix(planned_n(design, times[a]), S, K, byrow = TRUE)[act]
-    y_new <- matrix(CY[cbind(rep(seq_len(S), K), rep(seq_len(K), each = S), as.vector(n_new) + 1)], S, K)
+    n_new[act] <- mat(planned_n(design, t))[act]
+    # The expansion clock starts at the efficacy decision; there is no catch-up
+    # for patients who could not have enrolled before that decision.
+    if(any(expanding)){
+      ex_n <- n_decision[expanding] + pmin(extra[expanding],
+        floor(fast_rate[expanding] * pmax(0, pmin(t, deadline[expanding]) -
+                                           res$time[expanding]) + 1e-9))
+      n_new[expanding] <- ex_n
+    }
+    y_new <- observed_y(n_new)
 
-    # 1. Block factors with the frozen priors
+    # Factors use priors frozen before this block, and only undecided tests update.
     upd <- which(act & n_new > n)
     if(length(upd)){
       dy <- (y_new - y)[upd]
       dn <- (n_new - n)[upd]
       logE[upd] <- logE[upd] + log_factor(W[upd, , drop = FALSE], dy, dn, grid)
-      if(efut){
-        logEf[upd] <- logEf[upd] + log_factor(Wf[upd, , drop = FALSE], dy, dn, fut)
-      }
-      # A NaN e-value would leave the basket undecided and be reported as 'open'.
-      if(anyNA(logE[upd]) || anyNA(logEf[upd])){
-        stop("an e-value is NaN: check the priors and their support")
-      }
+      if(efut) logEf[upd] <- logEf[upd] + log_factor(Wf[upd, , drop = FALSE], dy, dn, fut)
+      if(anyNA(logE[upd]) || anyNA(logEf[upd])) stop("an e-value is NaN: check the priors and their support")
     }
     n <- n_new
     y <- y_new
 
-    # 2. Decisions
-    status[act & logE >= thr] <- 1L
-    if(efut){
-      status[act & status == 0 & logEf >= thr_f] <- 2L
-    }
-    status[act & status == 0 & n >= nmx] <- 3L
+    # A final analysis can use outcomes accrued up to an off-grid deadline.
+    # Efficacy/futility decisions concern those data; the deadline still prevents
+    # every postdeadline arrival and takes priority over expansion recruitment.
+    eligible <- act & t >= entry
+    status[eligible & logE >= thr] <- 1L
+    if(efut) status[eligible & status == 0L & logEf >= thr_f] <- 2L
+    status[eligible & status == 0L & t >= deadline] <- 5L
+    status[eligible & status == 0L & n >= nmx] <- 3L
     if(design$futility == "unreachable"){
-      status[act & status == 0 & logE + (nmx - n) * lmax < thr] <- 2L
+      status[eligible & status == 0L & is.finite(nmx) & logE + (nmx - n) * lmax < thr] <- 2L
     }
-    status[act & status == 0 & n >= ncap] <- 4L
-    now <- act & status != 0
-    res$time[now] <- times[a]
-    res$prior_mean[now] <- (W %*% grid$support)[now]
+    status[eligible & status == 0L & n >= ncap] <- 4L
+    now <- act & status != 0L
+    if(any(now)){
+      res$time[now] <- t
+      n_decision[now] <- n[now]
+      y_decision[now] <- y[now]
+      res$prior_mean[now] <- (W %*% grid$support)[now]
+      labels <- c("efficacy", "futility", "sample_cap", "simulation_cap", "scheduled_close")
+      decision_reason[now] <- labels[status[now]]
+      trigger <- now & status == 1L & design$expansion$enabled & extra > 0
+      expansion_triggered[trigger] <- TRUE
+      expanding[trigger & t < deadline] <- TRUE
+      close_now <- now & !expanding
+      time_close[close_now] <- pmin(t, deadline[close_now])
+      closure_reason[close_now] <- decision_reason[close_now]
+      scheduled <- close_now & t >= deadline
+      closed_scheduled[scheduled] <- TRUE
+      closure_reason[scheduled] <- "scheduled_close"
+    }
 
-    need <- status == 0 | now
+    # Expansion can end between analyses when its quota or deadline is reached.
+    finished <- expanding & (n >= n_decision + extra | t >= deadline)
+    if(any(finished)){
+      quota_time <- res$time[finished] + extra[finished] / fast_rate[finished]
+      scheduled <- deadline[finished] <= quota_time
+      time_close[finished] <- pmin(quota_time, deadline[finished])
+      closed_scheduled[finished] <- scheduled
+      closure_reason[finished] <- ifelse(scheduled, "scheduled_close", "expansion_complete")
+      expanding[finished] <- FALSE
+    }
+
+    # All available expansion outcomes are optional donors, never same-block priors.
+    fit_n <- n
+    fit_y <- y
+    if(!design$expansion$borrow){
+      decided_eff <- status == 1L
+      fit_n[decided_eff] <- n_decision[decided_eff]
+      fit_y[decided_eff] <- y_decision[decided_eff]
+    }
     if(trace){
-      tr[[a]] <- list(time = times[a], n = n, y = y, logE = logE, logEf = logEf,
-                      prior_mean = matrix(W %*% grid$support, S, K))
+      tr[[length(tr) + 1L]] <- list(time = t, n = n, y = y, logE = logE, logEf = logEf,
+        prior_mean = matrix(W %*% grid$support, S, K), status = status, expanding = expanding,
+        n_borrow = fit_n, y_borrow = fit_y)
     }
-    if(!any(need)){
-      break
-    }
+    need <- status == 0L | now
+    if(!any(need)) next
+    fit <- priors_and_summaries(engine, fit_y, fit_n, need, fit_seed + a)
 
-    # 3. Fit the borrowing model to all data now
-    fit <- priors_and_summaries(engine, y, n, need, fit_seed + a)
-
-    # New frozen priors for the next block of every recruiting basket
-    ix <- which(status == 0)
+    ix <- which(status == 0L)
     if(length(ix)){
       lp <- pairs_logpost(fit, ix, S)
       W[ix, ] <- make_prior(lp)
-      if(efut){
-        Wf[ix, ] <- restrict_below(lp, fut)
-      }
+      if(efut) Wf[ix, ] <- restrict_below(lp, fut)
     }
-
-    # Posterior summaries of the baskets decided now
+    # Posterior summaries describe the ORIGINAL decision, not a later expanded N.
     ix <- which(now)
     if(length(ix)){
       lp <- pairs_logpost(fit, ix, S)
@@ -1339,24 +1538,31 @@ simulate_trials <- function(p_true, design, engine, n_sim, seed = 1, fit_seed = 
       s <- (ix - 1) %% S + 1
       k <- (ix - 1) %/% S + 1
       res$pex[ix] <- fit$po$pex[cbind(fit$state[s], k)]
-      if(!is.null(fit$po$rhat)){
-        res$rhat[ix] <- fit$po$rhat[cbind(fit$state[s], k)]
-      }
+      if(!is.null(fit$po$rhat)) res$rhat[ix] <- fit$po$rhat[cbind(fit$state[s], k)]
     }
   }
-
-  # One row per (trial, basket)
-  out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
-                    row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
-                    entry = rep(design$entry, each = S),
-                    p_true = rep(p_true, each = S), null = rep(p_true <= grid$p0 + 1e-12, each = S),   # tolerance for rounding
-                    reject = as.vector(status == 1), stopped = as.vector(status == 2),
-                    open = as.vector(status == 4), n = as.vector(n), y = as.vector(y),
-                    logE = as.vector(logE), logEf = as.vector(logEf), lapply(res, as.vector))
-  out$cover <- out$ci_lo <= out$p_true & out$p_true <= out$ci_hi
-  if(trace){
-    attr(out, "trace") <- tr
+  if(any(status == 0L | expanding) || anyNA(time_close) || anyNA(n_decision)){
+    stop("simulation ended before every testing and recruitment phase was recorded")
   }
+
+  out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
+    row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
+    entry = rep(design$entry, each = S), p_true = rep(p_true, each = S),
+    null = rep(p_true <= grid$p0 + 1e-12, each = S),
+    reject = as.vector(status == 1L), stopped = as.vector(status == 2L),
+    open = as.vector(status == 4L), n = as.vector(n), y = as.vector(y),
+    logE = as.vector(logE), logEf = as.vector(logEf), lapply(res, as.vector))
+  out$n_decision <- as.vector(n_decision)
+  out$y_decision <- as.vector(y_decision)
+  out$time_close <- as.vector(time_close)
+  out$n_expansion <- out$n - out$n_decision
+  out$expanded <- out$n_expansion > 0
+  out$expansion_triggered <- as.vector(expansion_triggered)
+  out$closed_scheduled <- as.vector(closed_scheduled)
+  out$decision_reason <- as.vector(decision_reason)
+  out$closure_reason <- as.vector(closure_reason)
+  out$cover <- out$ci_lo <= out$p_true & out$p_true <= out$ci_hi
+  if(trace) attr(out, "trace") <- tr
   return(out)
 }
 
@@ -1444,19 +1650,45 @@ bayes_summaries <- function(Y, N, p0, model, a0 = 1, b0 = 1, engine = NULL, chun
 ################################################################################
 # Threshold of a Bayesian comparator, calibrated under the global null
 ################################################################################
-calibrate_threshold <- function(p_above, K, n, p0, alpha, n_cal = 10000, seed = 1, chunk = 2000){
+calibrate_threshold <- function(p_above, K, n, p0, alpha, n_cal = 10000, seed = 1, chunk = 2000,
+                                 eligible = rep(TRUE, K), per_basket = FALSE){
   # p_above = function(Y, N) giving P(p > p0 | data) as a (trials x baskets) matrix
-  # K = number of baskets; n = patients per basket; n_cal = simulated trials
+  # K = number of baskets; n = scalar or vector of actual patients; n_cal = simulated trials
   # Returns gamma: rejecting when P(p > p0 | data) > gamma rejects at most a share alpha
   # of the null baskets in n_cal trials under the global null (baskets pooled: they are
   # exchangeable there). This is a calibration-sample property; assess population error
   # in independent trials, allowing for Monte Carlo uncertainty and within-trial dependence.
+  # With heterogeneous scheduled sample sizes, per_basket=TRUE takes the maximum of
+  # each eligible basket's empirical cutoff. Incomplete baskets cannot reject.
+  if(!length(n) || !length(eligible) || !(length(n) %in% c(1L, K)) || length(eligible) != K){
+    stop("calibration sample sizes and eligibility must match the layout")
+  }
+  n <- rep_len(n, K)
+  if(any(!is.finite(n)) || any(n < 0 | n != floor(n)) || anyNA(eligible)){
+    stop("invalid calibration sample sizes or eligibility")
+  }
+  if(!any(eligible)) return(1)
+  if(length(n_cal) != 1L || !is.finite(n_cal) || n_cal < 1 || n_cal != floor(n_cal)){
+    stop("n_cal must be a positive integer")
+  }
   set.seed(seed)
-  v <- NULL
+  v <- if(per_basket) matrix(numeric(0), 0, sum(eligible)) else NULL
   for(start in seq(1, n_cal, by = chunk)){
     m <- min(chunk, n_cal - start + 1)
-    Y <- matrix(rbinom(m * K, n, p0), m, K)
-    v <- c(v, as.vector(p_above(Y, matrix(n, m, K))))
+    Y <- matrix(rbinom(m * K, rep(n, each = m), p0), m, K)
+    prob <- p_above(Y, matrix(n, m, K, byrow = TRUE))
+    if(!is.matrix(prob) || !identical(dim(prob), c(as.integer(m), as.integer(K))) || any(!is.finite(prob))){
+      stop("calibration posterior must return finite probabilities with dimensions trials x baskets")
+    }
+    if(per_basket){
+      v <- rbind(v, prob[, eligible, drop = FALSE])
+    }else{
+      v <- c(v, as.vector(prob[, eligible, drop = FALSE]))
+    }
+  }
+  if(per_basket){
+    cutoff <- apply(v, 2, function(x) sort(x, decreasing = TRUE)[floor(alpha * length(x)) + 1L])
+    return(max(cutoff))
   }
   v <- sort(v, decreasing = TRUE)
   return(v[floor(alpha * length(v)) + 1])
@@ -1568,49 +1800,142 @@ simon_design <- function(p0, p1, alpha, beta, type = "optimal", n_limit = 60){
 ################################################################################
 # Simulate trials with Simon's two-stage design in every cohort
 ################################################################################
-simulate_simon <- function(p_true, design, n_sim, simon, p0, seed = 1){
-  # p_true = true response rates; design = make_design (layout, rate, entry, look_every)
-  # n_sim = number of trials; simon = simon_design (n1, r1, n, r); p0 = null response rate
-  # seed = seed of the outcomes: the same patients as simulate_trials with this seed
-  # Every cohort (basket) uses the same Simon design, without borrowing. It is checked only
-  # when its sample size is sufficient: at the first analysis at which the cohort has n1
-  # patients (stage 1: stop for futility with <= r1 responses) and, if it continues, at the
-  # first analysis with n patients (reject H0 with > r responses). The decisions use exactly
-  # the first n1 and n patients: the cohort pauses recruitment until the stage-1 decision.
-  # Returns the columns of simulate_trials; logE, logEf, prior_mean and rhat are NA.
-  design <- complete_design(design)
-  K <- nrow(design$layout)
-  S <- n_sim
-  set.seed(seed)
-  X <- array(runif(S * K * simon$n) < rep(p_true, each = S), c(S, K, simon$n))
-  y1 <- matrix(as.integer(rowSums(X[, , seq_len(simon$n1), drop = FALSE], dims = 2)), S, K)
-  y_all <- matrix(as.integer(rowSums(X, dims = 2)), S, K)
+comparator_at_look <- function(t, interval){
+  # Analyses start at interval, not at time zero.
+  return(pmax(1, ceiling(t / interval - 1e-9)) * interval)
+}
 
-  # Stage 1 and stage 2 decisions
-  stop1 <- y1 <= simon$r1
-  reject <- !stop1 & y_all > simon$r
-  N <- ifelse(stop1, simon$n1, simon$n)
-  Y <- ifelse(stop1, y1, y_all)
+comparator_available <- function(start, end, rate, quota){
+  # The arrival at an exact closing time is included. An unopened interval has no data.
+  out <- pmin(quota, floor(rate * pmax(0, end - start) + 1e-9))
+  out[!is.finite(start)] <- 0
+  return(out)
+}
 
-  # Decision time: the first analysis at or after the arrival of the n1-th (n-th) patient
-  look_at <- function(m){
-    t <- design$entry + m / design$rate
-    return(ceiling(t / design$look_every - 1e-9) * design$look_every)
+comparator_outcomes <- function(p_true, S, K, n, seed){
+  if(length(p_true) != K || any(!is.finite(p_true)) || any(p_true < 0 | p_true > 1)){
+    stop("p_true must contain one probability per cohort")
   }
-  time <- ifelse(stop1, matrix(look_at(simon$n1), S, K, byrow = TRUE), matrix(look_at(simon$n), S, K, byrow = TRUE))
+  if(length(S) != 1L || !is.finite(S) || S < 1 || S != floor(S)){
+    stop("n_sim must be a positive integer")
+  }
+  set.seed(seed)
+  X <- array(runif(S * K * n) < rep(p_true, each = S), c(S, K, n))
+  CY <- array(0L, c(S, K, n + 1L))
+  for(i in seq_len(n)) CY[, , i + 1L] <- CY[, , i] + X[, , i]
+  return(CY)
+}
 
+comparator_prefix <- function(CY, N){
+  S <- dim(CY)[1]; K <- dim(CY)[2]
+  return(matrix(CY[cbind(rep(seq_len(S), K), rep(seq_len(K), each = S),
+                         as.vector(N) + 1L)], S, K))
+}
+
+comparator_binomial_summary <- function(Y, N){
+  # Descriptive fixed-N Clopper-Pearson intervals; not a sequential coverage guarantee.
+  return(list(post_mean = ifelse(N > 0, Y / N, NA_real_), p_above = Y * NA_real_,
+              ci_lo = ifelse(Y == 0, 0, qbeta(0.05, pmax(Y, 1), pmax(N - Y + 1, 1))),
+              ci_hi = ifelse(Y == N, 1, qbeta(0.95, pmax(Y + 1, 1), pmax(N - Y, 1))),
+              pex = Y * NA_real_))
+}
+
+comparator_finish <- function(p_true, design, CY, p0, N, Y, time, reject, stopped,
+                              decision_reason, summaries){
+  # Preserve the original decision and its posterior. Expansion affects resource totals
+  # only, starts at that decision, and never catches up recruitment lost during a pause.
+  S <- nrow(N); K <- ncol(N)
+  mat <- function(x) matrix(x, S, K, byrow = TRUE)
+  deadline <- mat(design$close_time)
+  closed_scheduled <- is.finite(deadline) & deadline <= time + 1e-9
+  time_close <- pmin(time, deadline)
+  closure_reason <- decision_reason
+  closure_reason[closed_scheduled] <- "scheduled_close"
+  extra <- mat(design$expansion$additional_n)
+  expansion_rate <- mat(design$rate * design$expansion$rate_multiplier)
+  expansion_triggered <- reject & design$expansion$enabled & extra > 0
+  n_expansion <- matrix(0L, S, K)
+  if(any(expansion_triggered)){
+    available <- comparator_available(time, deadline, expansion_rate, extra)
+    n_expansion[expansion_triggered] <- available[expansion_triggered]
+    quota_time <- time + extra / expansion_rate
+    time_close[expansion_triggered] <- pmin(deadline, quota_time)[expansion_triggered]
+    # When a deadline already passed before the decision, no expansion is possible.
+    closed_scheduled[expansion_triggered] <-
+      (is.finite(deadline) & deadline <= quota_time + 1e-9)[expansion_triggered]
+    closure_reason[expansion_triggered] <- "expansion_complete"
+    closure_reason[expansion_triggered & closed_scheduled] <- "scheduled_close"
+  }
+  N_total <- N + n_expansion
+  Y_total <- comparator_prefix(CY, N_total)
   out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
                     row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
                     entry = rep(design$entry, each = S),
                     p_true = rep(p_true, each = S), null = rep(p_true <= p0 + 1e-12, each = S),
-                    reject = as.vector(reject), stopped = as.vector(stop1), open = FALSE,
-                    n = as.vector(N), y = as.vector(Y), logE = NA_real_, logEf = NA_real_,
-                    time = as.vector(time), post_mean = as.vector(Y / N), p_above = NA_real_,
-                    ci_lo = as.vector(ifelse(Y == 0, 0, qbeta(0.05, Y, N - Y + 1))),   # 90% Clopper-Pearson
-                    ci_hi = as.vector(ifelse(Y == N, 1, qbeta(0.95, Y + 1, N - Y))),
-                    pex = NA_real_, prior_mean = NA_real_, rhat = NA_real_)
+                    reject = as.vector(reject), stopped = as.vector(stopped),
+                    open = as.vector(decision_reason == "simulation_cap" & !closed_scheduled),
+                    n = as.vector(N_total), y = as.vector(Y_total),
+                    n_decision = as.vector(N), y_decision = as.vector(Y),
+                    time = as.vector(time), time_close = as.vector(time_close),
+                    n_expansion = as.vector(n_expansion), expanded = as.vector(n_expansion > 0),
+                    expansion_triggered = as.vector(expansion_triggered),
+                    closed_scheduled = as.vector(closed_scheduled),
+                    decision_reason = as.vector(decision_reason), closure_reason = as.vector(closure_reason),
+                    logE = NA_real_, logEf = NA_real_,
+                    post_mean = as.vector(summaries$post_mean), p_above = as.vector(summaries$p_above),
+                    ci_lo = as.vector(summaries$ci_lo), ci_hi = as.vector(summaries$ci_hi),
+                    pex = as.vector(summaries$pex), prior_mean = NA_real_, rhat = NA_real_)
   out$cover <- out$ci_lo <= out$p_true & out$p_true <= out$ci_hi
   return(out)
+}
+
+simulate_simon <- function(p_true, design, n_sim, simon, p0, seed = 1){
+  # Each cohort pauses at exactly n1 until its stage-1 look. If it passes, its accrual
+  # clock restarts at that look. Incomplete stage quotas never permit efficacy rejection.
+  # The common patient stream is indexed by (trial, cohort, enrolled patient), independent
+  # of the cohort's calendar pauses. Post-rejection expansion retains the original test.
+  pars <- unlist(simon[c("n1", "r1", "n", "r")], use.names = FALSE)
+  if(length(pars) != 4L || any(!is.finite(pars)) || any(pars != floor(pars)) ||
+     simon$n1 < 1 || simon$n <= simon$n1 || simon$r1 < 0 || simon$r1 >= simon$n1 ||
+     simon$r < simon$r1 || simon$r >= simon$n){
+    stop("invalid Simon stage sizes or response cutoffs")
+  }
+  design <- complete_design(design)
+  K <- nrow(design$layout); S <- n_sim
+  mat <- function(x) matrix(x, S, K, byrow = TRUE)
+  budget <- pmin(simon$n, design$n_test)
+  extra <- if(design$expansion$enabled) design$expansion$additional_n else rep(0, K)
+  CY <- comparator_outcomes(p_true, S, K, max(budget + extra), seed)
+  first_target <- pmin(simon$n1, budget)
+  first_n <- comparator_available(design$entry, design$close_time, design$rate, first_target)
+  first_event <- pmin(design$close_time, design$entry + first_target / design$rate)
+  first_time <- comparator_at_look(first_event, design$look_every)
+  N1 <- mat(first_n)
+  Y1 <- comparator_prefix(CY, N1)
+  full_first <- mat(first_n == simon$n1)
+  stop1 <- full_first & Y1 <= simon$r1
+  continues <- full_first & !stop1
+
+  second_target <- pmax(0, budget - simon$n1)
+  second_n <- comparator_available(first_time, design$close_time, design$rate, second_target)
+  second_event <- pmax(first_time, pmin(design$close_time, first_time + second_target / design$rate))
+  second_time <- comparator_at_look(second_event, design$look_every)
+  N <- N1
+  N[continues] <- mat(simon$n1 + second_n)[continues]
+  Y <- comparator_prefix(CY, N)
+  time <- mat(first_time)
+  time[continues] <- mat(second_time)[continues]
+  reject <- continues & N == simon$n & Y > simon$r
+
+  reason <- matrix("not_rejected", S, K)
+  incomplete <- !stop1 & N < simon$n
+  reason[incomplete] <- "sample_cap"
+  reason[incomplete & mat(design$n_test < design$n_max)] <- "simulation_cap"
+  reason[incomplete & mat(is.finite(design$close_time)) & mat(design$close_time) <= time + 1e-9] <- "scheduled_close"
+  reason[stop1] <- "futility"
+  reason[reject] <- "efficacy"
+  return(comparator_finish(p_true, design, CY, p0, N, Y, time, reject, stop1, reason,
+                           comparator_binomial_summary(Y, N)))
 }
 
 ################################################################################
@@ -1618,66 +1943,85 @@ simulate_simon <- function(p_true, design, n_sim, simon, p0, seed = 1){
 ################################################################################
 simulate_comparator <- function(p_true, design, model, n_sim, n_fix, p0, alpha, seed = 1,
                                 threshold = NULL, post = NULL){
-  # p_true = true response rates; design = make_design (layout, rate, entry)
-  # model = a comparator ('frequentist: binomial test', 'Bayesian: ...')
-  # n_sim = number of trials; n_fix = patients per basket; p0, alpha = hypotheses, level
-  # threshold = gamma of a Bayesian comparator; post = function(Y, N) giving its
-  #             posterior summaries (bayes_summaries)
-  # The outcomes are those of simulate_trials with the same seed (its first n_fix
-  # patients of every basket), so all models see the same patients.
-  # Returns the columns of simulate_trials; logE, logEf, prior_mean and rhat are NA.
+  # Fixed comparators require their full quota to reject. No-borrowing decisions occur
+  # at each cohort's next look; pooled EXNEX retains one common final analysis. Closed
+  # incomplete cohorts receive an administrative nonrejection at their own next look.
+  # Every posterior uses only the platform data available at its recorded decision time.
   if(model == "frequentist: Simon two-stage"){
     stop("Simon's two-stage design is simulated with simulate_simon()")
   }
+  if(length(n_fix) != 1L || !is.finite(n_fix) || n_fix < 1 || n_fix != floor(n_fix)){
+    stop("n_fix must be a positive integer")
+  }
+  if(!model %in% c("frequentist: binomial test", "Bayesian: no borrowing", "Bayesian: EXNEX")){
+    stop("unknown fixed comparator")
+  }
   design <- complete_design(design)
-  K <- nrow(design$layout)
-  S <- n_sim
-  set.seed(seed)
-  X <- array(runif(S * K * n_fix) < rep(p_true, each = S), c(S, K, n_fix))
-  Y <- matrix(as.integer(rowSums(X, dims = 2)), S, K)
-  N <- matrix(as.integer(n_fix), S, K)
-
-  # No-borrowing tests decide at each basket's n_fix-th patient. EXNEX uses all baskets
-  # together and decides when the last basket has n_fix patients.
-  t_basket <- design$entry + n_fix / design$rate
-
+  K <- nrow(design$layout); S <- n_sim
+  mat <- function(x) matrix(x, S, K, byrow = TRUE)
+  target <- pmin(n_fix, design$n_test)
+  available <- comparator_available(design$entry, design$close_time, design$rate, target)
+  own_time <- comparator_at_look(pmin(design$close_time, design$entry + target / design$rate),
+                                 design$look_every)
+  decision_time <- own_time
+  eligible <- available >= n_fix
+  if(model == "Bayesian: EXNEX") decision_time[eligible] <- max(own_time)
+  extra <- if(design$expansion$enabled) design$expansion$additional_n else rep(0, K)
+  CY <- comparator_outcomes(p_true, S, K, max(target + extra), seed)
+  N <- mat(available)
+  Y <- comparator_prefix(CY, N)
+  time <- mat(decision_time)
   type <- comparator_type(model)
   if(type == "frequentist"){
-    reject <- Y >= binomial_critical(n_fix, p0, alpha)
-    s <- list(p_above = Y * NA_real_, post_mean = Y / N,
-              ci_lo = ifelse(Y == 0, 0, qbeta(0.05, Y, N - Y + 1)),    # 90% Clopper-Pearson
-              ci_hi = ifelse(Y == N, 1, qbeta(0.95, Y + 1, N - Y)), pex = Y * NA_real_)
-    time <- matrix(t_basket, S, K, byrow = TRUE)
+    reject <- mat(eligible) & Y >= binomial_critical(n_fix, p0, alpha)
+    s <- comparator_binomial_summary(Y, N)
   }else{
-    s <- post(Y, N)
-    reject <- s$p_above > threshold
-    time <- if(model == "Bayesian: no borrowing"){
-      matrix(t_basket, S, K, byrow = TRUE)
-    }else{
-      matrix(max(t_basket), S, K)
+    if(!is.function(post) || length(threshold) != 1L || !is.finite(threshold) ||
+       threshold < 0 || threshold > 1){
+      stop("Bayesian comparators need a posterior function and threshold in [0, 1]")
     }
+    s <- setNames(replicate(5, matrix(NA_real_, S, K), simplify = FALSE),
+                  c("post_mean", "p_above", "ci_lo", "ci_hi", "pex"))
+    for(t in sort(unique(decision_time))){
+      cols <- which(decision_time == t)
+      nt <- comparator_available(design$entry, pmin(t, design$close_time), design$rate, target)
+      Nt <- mat(nt)
+      st <- post(comparator_prefix(CY, Nt), Nt)
+      for(v in names(s)) s[[v]][, cols] <- st[[v]][, cols, drop = FALSE]
+    }
+    reject <- mat(eligible) & s$p_above > threshold
   }
-  out <- data.frame(trial = rep(seq_len(S), K), basket = rep(design$layout$basket, each = S),
-                    row = rep(design$layout$row, each = S), col = rep(design$layout$col, each = S),
-                    entry = rep(design$entry, each = S),
-                    p_true = rep(p_true, each = S), null = rep(p_true <= p0 + 1e-12, each = S),
-                    reject = as.vector(reject), stopped = FALSE, open = FALSE,
-                    n = as.vector(N), y = as.vector(Y), logE = NA_real_, logEf = NA_real_,
-                    time = as.vector(time), post_mean = as.vector(s$post_mean),
-                    p_above = as.vector(s$p_above), ci_lo = as.vector(s$ci_lo), ci_hi = as.vector(s$ci_hi),
-                    pex = as.vector(s$pex), prior_mean = NA_real_, rhat = NA_real_)
-  out$cover <- out$ci_lo <= out$p_true & out$p_true <= out$ci_hi
-  return(out)
+  reason <- matrix("not_rejected", S, K)
+  reason[, !eligible] <- "sample_cap"
+  reason[mat(!eligible & design$n_test < design$n_max)] <- "simulation_cap"
+  reason[mat(!eligible & is.finite(design$close_time) & design$close_time <= own_time + 1e-9)] <- "scheduled_close"
+  reason[reject] <- "efficacy"
+  return(comparator_finish(p_true, design, CY, p0, N, Y, time, reject, matrix(FALSE, S, K), reason, s))
 }
 
 ################################################################################
 # Comparator of one recruitment design (from the settings)
 ################################################################################
-make_comparator <- function(model, layout, seed){
+make_comparator <- function(model, layout, seed, design = NULL){
   # model = 'Bayesian: no borrowing' or 'Bayesian: EXNEX'; layout = layout of the trial
-  # seed = seed of the calibration
+  # seed = seed of the calibration; optional design supplies calendar closing windows
   # Uses the settings p0, p1, alpha, n_fixed, bayes_threshold, n_calibration, bayes_a0,
-  # bayes_b0 and bayes_exnex. Returns list(post, threshold, calibrated).
+  # bayes_b0 and bayes_exnex. The common EXNEX analysis uses actual predecision counts;
+  # expansion starts after that analysis and therefore is not part of calibration.
+  K <- nrow(layout)
+  actual_n <- rep(n_fixed, K)
+  if(!is.null(design)){
+    design <- complete_design(design)
+    if(!identical(as.character(layout$basket), as.character(design$layout$basket))){
+      stop("calibration design and layout must contain the same ordered cohorts")
+    }
+    actual_n <- comparator_available(design$entry, design$close_time, design$rate,
+                                      pmin(n_fixed, design$n_test))
+  }
+  eligible <- actual_n >= n_fixed
+  scheduled <- any(actual_n != n_fixed)
+  if(!model %in% c("Bayesian: no borrowing", "Bayesian: EXNEX")) stop("unknown Bayesian comparator")
+  calibration <- "exact"
   if(model == "Bayesian: no borrowing"){
     post <- function(Y, N){
       return(bayes_summaries(Y, N, p0, "beta", a0 = bayes_a0, b0 = bayes_b0))
@@ -1693,14 +2037,27 @@ make_comparator <- function(model, layout, seed){
       return(bayes_summaries(Y, N, p0, "exnex", engine = engine))
     }
     calibrate <- function(){
-      return(calibrate_threshold(function(Y, N){post(Y, N)$p_above}, nrow(layout), n_fixed, p0, alpha,
-                                 n_calibration, seed))
+      return(calibrate_threshold(function(Y, N){post(Y, N)$p_above}, K, actual_n, p0, alpha,
+                                 n_calibration, seed, eligible = eligible, per_basket = scheduled))
     }
+    calibration <- if(scheduled) "scheduled_global_null_mc_max_basket" else "global_null_mc"
   }
   if(is.numeric(bayes_threshold)){
-    return(list(post = post, threshold = bayes_threshold, calibrated = FALSE))
+    if(length(bayes_threshold) != 1L || !is.finite(bayes_threshold) || bayes_threshold < 0 || bayes_threshold > 1){
+      stop("bayes_threshold must be one probability or 'calibrate'")
+    }
+    return(list(post = post, threshold = bayes_threshold, calibrated = FALSE,
+                calibration = "fixed", actual_n = actual_n, eligible = eligible, calibration_trials = 0L))
   }
-  return(list(post = post, threshold = calibrate(), calibrated = TRUE))
+  if(!identical(bayes_threshold, "calibrate")) stop("bayes_threshold must be one probability or 'calibrate'")
+  if(!any(eligible)){
+    return(list(post = post, threshold = 1, calibrated = TRUE,
+                calibration = "scheduled_no_eligible_cohort", actual_n = actual_n,
+                eligible = eligible, calibration_trials = 0L))
+  }
+  return(list(post = post, threshold = calibrate(), calibrated = TRUE,
+              calibration = calibration, actual_n = actual_n, eligible = eligible,
+              calibration_trials = if(model == "Bayesian: EXNEX") n_calibration else 0L))
 }
 
 ################################################################################
@@ -1718,18 +2075,21 @@ make_comparators <- function(recruitment, models, horizon, seed, separate_proces
     comparators <- list()
     thresholds <- NULL
     for(r in names(recruitment)){
-      layout_r <- make_design(recruitment[[r]], models[1], horizon)$layout
+      design_r <- complete_design(make_design(recruitment[[r]], models[1], horizon))
+      layout_r <- design_r$layout
       for(m in models[comparator_type(models) == "Bayesian"]){
         seed_cal <- seed + 3 * 10^6 + 100 * match(m, models) + match(r, names(recruitment))
-        comparators[[r]][[m]] <- make_comparator(m, layout_r, seed_cal)
+        comparators[[r]][[m]] <- make_comparator(m, layout_r, seed_cal, design = design_r)
         calibrated <- comparators[[r]][[m]]$calibrated
-        empirical <- calibrated && m == "Bayesian: EXNEX"
+        empirical <- calibrated && m == "Bayesian: EXNEX" && comparators[[r]][[m]]$calibration_trials > 0
         thresholds <- rbind(thresholds, data.frame(recruitment = r, model = m, baskets = nrow(layout_r),
                                                    threshold = comparators[[r]][[m]]$threshold,
                                                    calibrated = calibrated,
-                                                   calibration = if(!calibrated) "fixed" else if(empirical) "global_null_mc" else "exact",
+                                                   calibration = comparators[[r]][[m]]$calibration,
                                                    n_calibration = if(empirical) n_calibration else NA,
-                                                   seed = if(empirical) seed_cal else NA))
+                                                   seed = if(empirical) seed_cal else NA,
+                                                   eligible_baskets = sum(comparators[[r]][[m]]$eligible),
+                                                   actual_n = paste(comparators[[r]][[m]]$actual_n, collapse = ";")))
       }
     }
     return(list(comparators = comparators, thresholds = thresholds))
@@ -1765,7 +2125,11 @@ make_design <- function(recruitment, model, horizon){
   }
   design <- list(layout = grid_layout(J, L, missing = missing), n_max = n_max,
                  rate = recruitment$rate[in_trial], entry = recruitment$entry[in_trial],
-                 look_every = look_every, alpha = alpha, futility = futility_rule, p1 = p1, beta = beta)
+                 look_every = look_every, alpha = alpha, futility = futility_rule, p0 = p0, p1 = p1, beta = beta)
+  if(exists("Platform", inherits = TRUE)){
+    design$events <- Platform$events
+    design$expansion <- Platform$expansion
+  }
   if(model == "one-way EXNEX, scaled Beta"){
     design$prior_form <- "beta"
   }
@@ -1956,30 +2320,53 @@ combine_results <- function(files, scenarios = NULL, models = NULL){
 ################################################################################
 # Results per trial: false rejections, missed active baskets, sample size
 ################################################################################
+reporting_columns <- function(d, n_stage1 = NULL){
+  # n/y are total recruited observations; n_decision is the primary-test count.
+  # Earlier runs stopped recruitment at the primary decision. They have no
+  # recorded expansion phase: do not relabel n > Simon$n1 as expansion.
+  if(is.null(d$n_decision)) d$n_decision <- d$n
+  if(is.null(d$y_decision) && !is.null(d$y)) d$y_decision <- d$y
+  if(is.null(d$time_close)) d$time_close <- d$time
+  if(is.null(d$n_expansion)) d$n_expansion <- NA_real_
+  d$expanded <- d$n_expansion > 0
+  if(is.null(d$expansion_triggered)) d$expansion_triggered <- NA
+  if(is.null(d$closed_scheduled)) d$closed_scheduled <- NA
+  d$continued_past_stage1 <- if(is.null(n_stage1)) NA else d$n_decision > n_stage1
+  return(d)
+}
+
 summarise_trials <- function(d, by = c("recruitment", "scenario", "engine")){
   # d = combined results (combine_results), one row per trial and basket
   # Returns one row per cell and trial with the number of null and active baskets,
   # false rejections (null baskets rejected), true rejections, missed active baskets
   # (not rejected), futility stops of null and active baskets, the total sample size, the
   # patients in null and in active baskets, and the duration of the trial.
+  # Primary-decision, expansion and total recruitment are separate quantities.
+  d <- reporting_columns(d)
   key <- interaction(d[, c(by, "trial")], drop = TRUE, lex.order = TRUE)
   first <- !duplicated(key)
   sums <- rowsum(cbind(null = d$null, active = !d$null, false_rej = d$reject & d$null,
                        true_rej = d$reject & !d$null, fut_null = d$stopped & d$null,
                        fut_active = d$stopped & !d$null, N = d$n, N_null = d$n * d$null,
-                       N_active = d$n * !d$null), key, reorder = FALSE)
+                       N_active = d$n * !d$null, N_decision = d$n_decision,
+                       N_decision_null = ifelse(d$null, d$n_decision, 0),
+                       N_decision_active = ifelse(!d$null, d$n_decision, 0),
+                       N_expansion = d$n_expansion,
+                       N_expansion_null = ifelse(d$null, d$n_expansion, 0),
+                       N_expansion_active = ifelse(!d$null, d$n_expansion, 0),
+                       expanded_null = ifelse(d$null, d$expanded, 0),
+                       expanded_active = ifelse(!d$null, d$expanded, 0),
+                       expansion_triggered_null = ifelse(d$null, d$expansion_triggered, 0),
+                       expansion_triggered_active = ifelse(!d$null, d$expansion_triggered, 0),
+                       closed_scheduled_null = ifelse(d$null, d$closed_scheduled, 0),
+                       closed_scheduled_active = ifelse(!d$null, d$closed_scheduled, 0)), key, reorder = FALSE)
   out <- d[first, c(by, "trial")]
   out$n_null <- sums[, "null"]
   out$n_active <- sums[, "active"]
-  out$false_rej <- sums[, "false_rej"]
-  out$true_rej <- sums[, "true_rej"]
+  for(v in setdiff(colnames(sums), c("null", "active"))) out[[v]] <- sums[, v]
   out$missed <- out$n_active - out$true_rej
-  out$fut_null <- sums[, "fut_null"]
-  out$fut_active <- sums[, "fut_active"]
-  out$N <- sums[, "N"]
-  out$N_null <- sums[, "N_null"]
-  out$N_active <- sums[, "N_active"]
-  out$duration <- as.vector(tapply(d$time, key, max)[as.character(key[first])])
+  out$decision_duration <- as.vector(tapply(d$time, key, max)[as.character(key[first])])
+  out$duration <- as.vector(tapply(d$time_close, key, max)[as.character(key[first])])
   rownames(out) <- NULL
   return(out)
 }
@@ -1989,9 +2376,10 @@ summarise_trials <- function(d, by = c("recruitment", "scenario", "engine")){
 ################################################################################
 summarise_baskets <- function(d, by = c("recruitment", "scenario", "engine"), n_stage1 = NULL){
   # d = output of simulate_trials with the grouping columns 'by'
-  # n_stage1 = stage-1 cohort size (n1 of Simon's design): 'expanded' is the share of trials
-  #            in which the cohort enrolled more than n_stage1 patients (NA without it)
+  # Expansion means actual recruitment after the first efficacy rejection.
+  # n_stage1 is only an optional, separately named continuation diagnostic.
   # reject = type I error (null basket) or power (active basket); type II = 1 - power.
+  d <- reporting_columns(d, n_stage1)
   g <- interaction(d[, c(by, "basket")], drop = TRUE, lex.order = TRUE)
 
   one_basket <- function(x){
@@ -2003,10 +2391,18 @@ summarise_baskets <- function(d, by = c("recruitment", "scenario", "engine"), n_
                       reject_se = sqrt(rej * (1 - rej) / nrow(x)),
                       stopped = mean(x$stopped),
                       open = if(is.null(x$open)) NA else mean(x$open),
-                      expanded = if(is.null(n_stage1)) NA else mean(x$n > n_stage1),
+                      expanded = mean(x$expanded),
+                      expansion_triggered = mean(x$expansion_triggered),
+                      closed_scheduled = mean(x$closed_scheduled),
+                      continued_past_stage1 = mean(x$continued_past_stage1),
                       n_mean = mean(x$n),
                       n_se = sd(x$n) / sqrt(nrow(x)),
+                      n_decision_mean = mean(x$n_decision),
+                      n_decision_se = sd(x$n_decision) / sqrt(nrow(x)),
+                      n_expansion_mean = mean(x$n_expansion),
+                      n_expansion_se = sd(x$n_expansion) / sqrt(nrow(x)),
                       time_mean = mean(x$time),
+                      time_close_mean = mean(x$time_close),
                       post_bias = mean(x$post_mean - x$p_true),
                       cover90 = mean(x$cover),
                       pex = mean(x$pex),
@@ -2027,9 +2423,12 @@ summarise_baskets <- function(d, by = c("recruitment", "scenario", "engine"), n_
 ################################################################################
 summarise_platform <- function(d, by = c("recruitment", "scenario", "engine"), n_stage1 = NULL){
   # d = output of simulate_trials with the grouping columns 'by'
-  # n_stage1 = stage-1 cohort size for the share of expanded cohorts (NA without it)
+  # n_stage1 is an optional continuation diagnostic, not an expansion definition.
   # The main statistics are the type I error per null basket, the type II error and power
-  # per active basket, and the sample size per cohort. The FWER is kept as a statistic.
+  # per active basket, and primary/expansion/total sample size per cohort.
+  # Monte Carlo SEs are over trial-level averages, preserving within-trial dependence.
+  # The FWER is kept as a statistic.
+  d <- reporting_columns(d, n_stage1)
   g <- interaction(d[, by], drop = TRUE, lex.order = TRUE)
 
   one_platform <- function(x){
@@ -2054,14 +2453,42 @@ summarise_platform <- function(d, by = c("recruitment", "scenario", "engine"), n
       n_active_mean = if(nrow(alt)) mean(alt$n) else NA,
       futility_null = if(nrow(nul)) mean(nul$stopped) else NA,
       futility_active = if(nrow(alt)) mean(alt$stopped) else NA,
-      expanded_null = if(nrow(nul) && !is.null(n_stage1)) mean(nul$n > n_stage1) else NA,
-      expanded_active = if(nrow(alt) && !is.null(n_stage1)) mean(alt$n > n_stage1) else NA,
+      expanded_null = if(nrow(nul)) mean(nul$expanded) else NA,
+      expanded_active = if(nrow(alt)) mean(alt$expanded) else NA,
+      expansion_triggered_null = if(nrow(nul)) mean(nul$expansion_triggered) else NA,
+      expansion_triggered_active = if(nrow(alt)) mean(alt$expansion_triggered) else NA,
+      closed_scheduled_null = if(nrow(nul)) mean(nul$closed_scheduled) else NA,
+      closed_scheduled_active = if(nrow(alt)) mean(alt$closed_scheduled) else NA,
+      continued_past_stage1_null = if(nrow(nul)) mean(nul$continued_past_stage1) else NA,
+      continued_past_stage1_active = if(nrow(alt)) mean(alt$continued_past_stage1) else NA,
+      n_decision_null_mean = if(nrow(nul)) mean(nul$n_decision) else NA,
+      n_decision_active_mean = if(nrow(alt)) mean(alt$n_decision) else NA,
+      n_expansion_null_mean = if(nrow(nul)) mean(nul$n_expansion) else NA,
+      n_expansion_active_mean = if(nrow(alt)) mean(alt$n_expansion) else NA,
       all_correct = mean(vapply(tr, function(t){all(t$reject == !t$null)}, TRUE)),
       open_any = if(is.null(x$open)) NA else mean(vapply(tr, function(t){any(t$open)}, TRUE)),
       N_mean = mean(vapply(tr, function(t){sum(t$n)}, 0)),
-      duration = mean(vapply(tr, function(t){max(t$time)}, 0)),
+      N_decision_mean = mean(vapply(tr, function(t){sum(t$n_decision)}, 0)),
+      N_expansion_mean = mean(vapply(tr, function(t){sum(t$n_expansion)}, 0)),
+      decision_duration = mean(vapply(tr, function(t){max(t$time)}, 0)),
+      duration = mean(vapply(tr, function(t){max(t$time_close)}, 0)),
       cover90 = mean(x$cover),
       mean_abs_error = mean(abs(x$post_mean - x$p_true)))
+    # Treat platform trials as the simulation units. Shared stochastic fitting
+    # uncertainty must additionally be assessed across independent whole batches.
+    tt <- summarise_trials(x, by)
+    se <- function(z){sd(z) / sqrt(length(z))}
+    out$typeI_basket_mean_se <- if(nrow(nul)) se(tt$false_rej / tt$n_null) else NA
+    out$power_basket_mean_se <- if(nrow(alt)) se(tt$true_rej / tt$n_active) else NA
+    out$typeII_basket_mean_se <- out$power_basket_mean_se
+    out$FWER_se <- if(nrow(nul)) se(tt$false_rej > 0) else NA
+    for(phase in c("", "decision_", "expansion_")){
+      for(group in c("null", "active")){
+        denom <- tt[[paste0("n_", group)]]
+        nm <- paste0("n_", phase, group, "_mean_se")
+        out[[nm]] <- if(all(denom > 0)) se(tt[[paste0("N_", phase, group)]] / denom) else NA
+      }
+    }
     return(out)
   }
 

@@ -1,76 +1,121 @@
-# The platform-trial definition in the simulation (2026-12-07)
+# Platform calendar, primary decisions and expansion
 
-## The definition (researcher, 2026-12-07)
+This document describes the implemented simulation policy. The mathematical guarantee remains the per-cohort guarantee in `Additional_files/framework.tex`. The calendar and expansion checks are implementation checks; they do not establish clinical suitability or new operating-characteristic estimates.
 
-> Basket trials evaluate a single targeted therapy across multiple cancer types that share the same molecular
-> alteration, whereas umbrella trials test different targeted therapies within a single cancer type by assigning
-> patients to treatment arms based on distinct molecular subtypes. Platform trials extend these concepts through an
-> adaptive framework that can simultaneously evaluate multiple therapies administered on different biomarkers and
-> dynamically add, modify, or discontinue treatment arms as evidence emerges and typically also introduces a
-> statistical model that allows expanding cohorts with response whereas cohorts without effect can be closed early.
+## Terminology and scope
 
-`framework.tex` keeps one hypothesis test per basket (cohort). The definition is now Definition 1 there, with a
-remark that adding, expanding and closing cohorts leaves the per-cohort guarantee intact.
+A **cohort** is one cancer type × biomarker × matched therapy combination, a grid cell `(row, col)`. It has its own efficacy hypothesis and its own primary stopping decision. A **basket group** is a whole therapy/biomarker column, containing that therapy's cohorts across cancer types. A row is the corresponding umbrella structure across therapies for one cancer type. “Arm” is avoided as an event identifier because it can refer to either scope.
 
-## How each part is implemented and checked
+The legacy results column `basket`, for example `T2-B3`, identifies an individual cohort. In the scheduling helper `platform_event(time, action, basket, cohort)`, `basket` instead takes the integer **therapy column**, and optional `cohort` takes its cancer-type row. The stored event columns are `time`, `action`, `col`, and `row`, with `row = NA` denoting the whole group. These scopes must not be interchanged.
 
-Script: `Rscript Additional_files/validation/platform_definition_checks.R` (about 20 min; `--quick` without the
-two-way model). Result: **48 PASS, 0 FAIL, 3 INFO** (`validation/results/platform_definition_checks.csv`). Tests:
-`Additional_files/tests/test_platform.R` (26 checks).
+The roster is declared before simulation, including future cohorts and their row/column model levels. Calendar additions activate those existing entries. Creating previously unknown levels at runtime, reopening a closed cohort, and choosing a new therapy in response to results are not implemented. Shared biological targeting motivates the borrowing models; the simulation itself does not establish that therapies or cancer populations are clinically exchangeable.
 
-| Part | Wording | In the simulation | Check (result) |
-|---|---|---|---|
-| D1 | basket trial: one targeted therapy across multiple cancer types with the same alteration | a **column** of the grid: biomarker group l, treated with its matched therapy l, in J = 4 cancer types | every column has ≥ 2 cancer types (balanced 4, 4, 4; unbalanced 4, 4, 3) |
-| D2 | umbrella trial: different therapies within one cancer type, by molecular subtype | a **row**: one cancer type, a different therapy per biomarker group; a patient's arm is fixed by (cancer type, biomarker) before the outcome | every row has ≥ 2 therapies; cohorts are unique (row, column) pairs |
-| D3 | adaptive framework | interim analyses every `look_every` = 1 time unit; at each the borrowing model is refitted and every cohort can stop | spacing 1; stops at 34 distinct analysis times in 40 trials |
-| D4 | simultaneously evaluate multiple therapies on different biomarkers | all therapies recruit at the same time | 3 therapies recruit in the same interval after t_add |
-| D5 | dynamically **add** treatment arms | therapy 3 (column 3) is added at `t_add` = 20 in both recruitment designs (`entry` in `Recruitment`); its first prior is fitted to the platform data at that time | no patients before t_add, patients after; at t_add the two-way prior of the new cohorts varies over trials (SD 0.046): it borrows from the cancer types' data. EXNEX borrows within the new therapy only (SD 0, INFO) |
-| D6 | **modify** treatment arms | the bet (prior) of every recruiting cohort is updated at every analysis; a cohort that is neither rejected nor futile continues (is expanded) to n_max | 77–85% of the priors change between consecutive early analyses |
-| D7 | **discontinue** treatment arms as evidence emerges | e-value futility (E^f ≥ 1/β = 5, testing p ≥ p1) and efficacy (E ≥ 20) close a cohort; a closed cohort recruits no more | n constant after a stop; 54% of cohorts closed for futility before n_max; in 80% of (trial, therapy) pairs all null cohorts of the therapy were closed (INFO) |
-| D8 | a statistical model that expands cohorts with response and closes cohorts without effect early | the borrowing model sets the bets of both e-values; futility closes null cohorts, active cohorts continue or are rejected | P(futility stop): null 0.87–0.91, active 0.08–0.11; P(n > n1 = 10): active 0.61–0.65, null 0.43–0.55; mean n: null 13–15, active 16–17 |
-| D9 | one hypothesis test per basket (framework.tex) | unchanged: reject when E ≥ 1/α per cohort | exact type I ≤ α for all designs (below); an **added** null arm next to a neighbour that always or never responds: exact type I 0.003–0.018 for all six borrowing models (2^10 or 2^8 outcome sequences) |
-| S | Simon two-stage, the same optimal design in every cohort, checked only when the sample size is sufficient | `frequentist: Simon two-stage`: 1/10, 5/29; decisions at the first analysis with 10 (29) patients, using exactly the first 10 (29) patients | equals Simon (1989); simulated rejection rates = exact (z ≤ 3.0 with 20,000 trials); decisions only at 10 or 29; same patients as the other methods |
+## All four calendar operations
 
-**On "expanded".** An active cohort that is rejected early (for example 3 of 5 responses: E = 22.8) also has
-n ≤ n1. P(n > n1) therefore mixes expansion with early success. The clean counterpart is the futility rate:
-cohorts without effect are closed (87–91%), cohorts with effect are rarely closed (8–11%).
+The active example in `setting.R` includes every supported operation:
 
-## Exact operating characteristics of one cohort (no borrowing, an analysis after every patient)
-
-Dynamic programme, `validation/results/platform_exact_oc.csv`. p0 = 0.1, p1 = 0.3, α = 0.05, β = 0.2.
-
-| Design | Type I (p0) | Power (p1) | Type II (p1) | E[n \| p0] | E[n \| p1] | Futility stop at p0 / p1 |
-|---|---|---|---|---|---|---|
-| e-value, n_max = 30, **e-value futility (new main design)** | 2.29% | 64.7% | 35.3% | 15.2 | 17.3 | 87% / 11% |
-| e-value, n_max = 30, no futility (eBBB rule) | 2.30% | 66.1% | 33.9% | 29.5 | 19.1 | – |
-| e-value, open-ended (n_cap = 150), e-value futility | 2.46% | 87.4% | 12.6% | 16.8 | 21.6 | 98% / 13% |
-| Simon optimal 1/10, 5/29 | 4.71% | 80.5% | 19.5% | 15.0 | 26.2 | 74% / 15% |
-| exact binomial test, n = 30 | 2.58% | 84.0% | 16.0% | 30 | 30 | – |
-
-**Findings.**
-* **Futility stopping halves the sample size of null cohorts** (29.5 → 15.2, the same as Simon's 15.0) at a cost of
-  1.4 points of power. Futility is optional stopping, so it cannot raise the type I error: 2.29% against 2.30%.
-* **With at most 30 patients per cohort, the e-value has less power than Simon** (64.7% against 80.5%). This is the
-  price of anytime validity: the e-value must reach 20 at whichever analysis it stops, while Simon spends α = 0.05
-  at one final look (and uses 4.7% of it). Active cohorts are, however, much smaller: 17.3 against 26.2 patients.
-* **Without a maximum (open-ended), the e-value beats Simon** on power (87.4% against 80.5%) and on E[n | p1] (21.6
-  against 26.2), with half the type I error (2.5% against 4.7%). It needs slightly more null patients (16.8 against
-  15.0).
-* With borrowing, these numbers change: the simulation study shows by how much.
-
-## Design choices that can be changed in `setting.R`
-
-| Setting | Value | Meaning |
+| Operation | Event | Meaning |
 |---|---|---|
-| `look_every` | 1 | time between interim analyses ("one time unit"); 1 time unit = 1 patient per cohort at rate 1 |
-| `t_add` | 20 | time at which therapy 3 opens; `t_add <- 0` starts all arms together |
-| `futility_rule` | `'evalue'` | `'none'` gives eBBB's rule (efficacy or n_max) |
-| `simon_type` | `'optimal'` | or `'minimax'` (1/15, 5/25) |
-| `n_max`, `beta`, `p1` | 30, 0.2, 0.3 | also define the futility e-value |
+| Open a basket group | `platform_event(20, "open", basket = 3)` | Therapy 3 becomes available to its included cancer cohorts. |
+| Open an individual cohort | `platform_event(25, "open", basket = 3, cohort = 2)` | Cohort `(2,3)` starts later than the other cohorts of therapy 3. |
+| Close a basket group | `platform_event(60, "close", basket = 2)` | Recruitment in every included cohort of therapy 2 ends by time 60. |
+| Close an individual cohort | `platform_event(40, "close", basket = 1, cohort = 4)` | Recruitment in `(4,1)` ends by time 40; the other therapy-1 cohorts retain their own windows. |
 
-## Not implemented (outside the definition or for later)
+Events are options in the simulation design, not mandatory features of the mathematical framework. The baseline `Recruitment$entry` and all applicable opening events combine by their **maximum**. Baseline `close_time` and all applicable closing events combine by their **minimum**. Thus a group opening cannot undo a later individual opening, and an individual event cannot extend its group's closure. Every effective close must be strictly after entry. Duplicate actions for one target and attempts to reopen a cohort are rejected.
 
-* Arms added **because of** evidence (for example opening a therapy in a new cancer type after a success). Arms are
-  now added at a fixed time; any data-dependent addition is also covered by the guarantee.
-* Randomised control arms, response-adaptive allocation, and a platform-wide (FWER) error claim.
-* A cap on the number of concurrently open arms or on the total sample size.
+Recruitment is deterministic within a window. With entry `e` and rate `r`, testing patients arrive at `e + i/r`, for positive patient indices `i`, up to the testing quota. A patient arriving exactly at the closing boundary is included; later patients are excluded. Accrued outcomes are analysed at the next scheduled analysis, which can occur after physical recruitment closure. `time` and `time_close` therefore need not coincide. No patient is backfilled because an analysis occurred later than a physical arrival or a scheduled closure.
+
+A cohort pauses when its required stage or fixed sample quota is already accrued and the next analysis has not yet occurred. In Simon's design, stage 2 starts its recruitment clock at the stage-1 decision; it does not accrue retrospectively while stage 1 is awaiting analysis. If a scheduled closure prevents a comparator's full required sample from being obtained, its administrative nonrejection is recorded separately from futility.
+
+## Expansion means recruitment after rejection
+
+The user-defined expansion event is **continuing recruitment after that cohort first rejects its efficacy null**. Merely recruiting beyond Simon's first-stage size, or updating a borrowing prior, is not expansion.
+
+The current study setting is:
+
+```r
+Platform$expansion <- list(
+  enabled = TRUE,
+  additional_n = 20L,
+  rate_multiplier = 2,
+  borrow = TRUE
+)
+```
+
+Twenty additional patients and twice the baseline recruitment rate are explicit, editable simulation choices. They are not a clinical recommendation or a power calculation. Direct design objects passed to `complete_design()` default to `enabled = FALSE`; the study opts in through `setting.R`. Set `enabled = FALSE` to remove expansion, or change the quota, multiplier and borrowing switch before running the simulation.
+
+At the first efficacy analysis the original hypothesis rejection is retained. The simulator freezes its primary decision time, primary sample and response counts, efficacy and futility e-processes, and decision-time posterior summaries. An enabled expansion phase starts a fresh recruitment clock **at that analysis time**. It accrues up to `additional_n` extra patients at `rate_multiplier × baseline rate`. Recruitment ends when the extra quota is reached or at the earlier scheduled closing boundary. The exact quota-arrival time is recorded even if it falls between analyses. Expansion continues when every original hypothesis has already concluded; primary-test completion alone does not end recruitment.
+
+The original futility process is frozen after efficacy and cannot reverse rejection or stop the expansion phase. During the undecided primary phase it still tests the separate hypothesis `p >= p1` and stops for futility at `Ef >= 1/beta`. The current expansion stopping rule is quota or scheduled closure. A new conditional-power rule, a new hypothesis after rejection, or an expansion-specific futility analysis would require an additional design choice; none is silently introduced here.
+
+A scheduled deadline can coincide with, or precede the scheduled analysis that detects, efficacy. In that case the primary rejection can be retained while no expansion patient is actually recruited. Accordingly `expansion_triggered` can be true while `expanded` is false.
+
+## Borrowing after expansion and before new cohorts' first blocks
+
+For every undecided cohort, a block's betting weights are nonnegative, normalized and restricted to the appropriate side of the testing threshold. They are frozen before the block outcomes are observed. Outcomes accrued in the current interval update the factors using the previously frozen weights; posterior fits then prepare weights for later intervals.
+
+With `borrow = TRUE`, already observed expansion outcomes can enter those subsequent fits for other undecided cohorts. They cannot change another cohort's prior for the interval in which the expansion outcomes themselves arrive. With `borrow = FALSE`, each efficacy-rejected donor's fitting counts stay fixed at its primary decision; its expansion data remain in its total recruitment/response outputs but are excluded from later borrowing fits.
+
+A delayed cohort's first factor uses the prior from the preceding scheduled analysis, or the initial prior if no analysis has yet occurred. No outcome from its first block may enter that block's prior. The initial prior for an unopened cohort can depend on previously observed platform information and independent fitting randomness; it may not depend on future simulated outcomes.
+
+The per-cohort efficacy bound remains `P(ever reject H0) <= alpha` under the conditional null in `framework.tex`, and the erroneous-futility bound remains `P(futility | conditional p >= p1) <= beta`. Retaining a prior efficacy decision does not consume another alpha allocation. Expansion can change other cohorts' subsequent borrowing, power and sample sizes, so their operating characteristics require simulation of the complete policy. These bounds are not a platform-wide FWER or FDR guarantee, and beta does not bound total nonrejection at a finite testing or administrative cap.
+
+## Methods and comparators
+
+The eight e-value methods differ in their predictable betting priors: no borrowing, equal and column power priors, conjugate EX/NEX, one-way hierarchical EXNEX, similarity, two-way EX/NEX and the truth-informed oracle. The oracle is a benchmark, not a finite-sample upper bound on power. Conjugate EX/NEX and hierarchical EXNEX are different models.
+
+The exact binomial and Bayesian no-borrowing comparators require their full fixed testing quota. Simon's comparator requires its own first and second stage quotas, and pauses between stages when needed. The pooled Bayesian EXNEX comparator retains a common final look for quota-eligible cohorts; administratively incomplete cohorts receive nonrejection at their own closing look using the data available then. The same enabled expansion policy applies after any comparator's efficacy rejection.
+
+For Bayesian EXNEX, calibration uses the actual predecision counts implied by the windows. Where scheduled windows create unequal final counts, its common threshold is the maximum of the per-eligible-cohort empirical global-null thresholds. This is a finite calibration-sample construction, not a theorem guaranteeing population type I control or control in mixed scenarios. Expansion starts after this comparator's common efficacy analysis and is not included in its predecision calibration.
+
+## Output fields and estimands
+
+| Quantity | Field | Interpretation |
+|---|---|---|
+| Original decision | `reject`, `stopped`, `open`, `decision_reason` | Efficacy rejection; primary futility; unresolved computational cap; explicit primary reason. Scheduled administrative closure is not futility. |
+| Primary analysis | `time`, `n_decision`, `y_decision` | First primary decision's analysis time and the data used then. |
+| Recruitment closure | `time_close`, `closed_scheduled`, `closure_reason` | Exact scheduled or expansion-quota closure, otherwise the primary decision look. |
+| Expansion | `expansion_triggered`, `n_expansion`, `expanded` | Policy triggered; number actually recruited after efficacy; `expanded = (n_expansion > 0)`. |
+| Total recruitment | `n`, `y` | All accrued patients and responses, including expansion. `n = n_decision + n_expansion`. |
+| Original inference | `logE`, `logEf`, posterior summaries | Frozen at the primary decision, not recomputed to describe the larger final total. |
+
+Report error and power from the first primary decision, and report primary, expansion and total sample size separately. Also report the probability of actual expansion, the probability of a triggered but unfilled expansion, futility, scheduled closure and unresolved computational caps. Cohort decisions and final closure times answer different questions. A pooled average over null cohorts and the largest cohort-specific error are distinct estimands; neither is a platform multiplicity guarantee.
+
+Within a platform, borrowing couples cohort outcomes. Monte Carlo summaries should therefore aggregate within each trial before estimating uncertainty across independently generated trials. Shared stochastic fits at identical data states can also couple trial replicates; variability across independently seeded fitting batches remains a separate numerical-policy uncertainty question.
+
+## Checks against the platform definition
+
+| Part | Operational content | Relevant check |
+|---|---|---|
+| D1–D2 | Basket columns, umbrella rows, unique testing cohorts | Roster validation and grid checks. These establish model structure, not biological exchangeability. |
+| D3–D4 | Scheduled analyses and concurrent therapies | Trace timing and recruitment-window checks. |
+| D5 | Add a group or one predeclared cohort | Literal arrival-time enumeration for both opening scopes; first-block predictability test. |
+| D6 | Modify recruitment after observed efficacy | Deterministic accelerated expansion with a fresh clock and an exact additional quota. A changing prior alone is not this modification. |
+| D7 | Stop recruitment locally or by a group deadline | Both closing scopes, boundary arrivals, no postclosure recruitment, and separate primary/closure reasons. |
+| D8 | Expand successful cohorts and stop primary futility | Adverse expansion outcomes retain rejection; expansion continues after all primary decisions; no `n > 10` proxy. |
+| D9 | Preserve one primary hypothesis per cohort | Frozen-factor checks and the unchanged supermartingale argument. Small numerical checks do not replace the proof. |
+| S | Comparators respect their sampling plan | Exact stage sizes, recruitment pauses, incomplete-sample nonrejection, and shared outcome prefixes. |
+
+Run the focused calendar regressions and the standalone sanity script from the repository root:
+
+```sh
+Rscript Additional_files/tests/run_tests.R calendar_platform
+Rscript Additional_files/tests/run_tests.R
+Rscript Additional_files/validation/platform_schedule_checks.R --quick
+Rscript Additional_files/validation/platform_schedule_checks.R
+Rscript Additional_files/validation/platform_definition_checks.R --quick
+```
+
+`platform_schedule_checks.R` repeats the independent deterministic fixtures and runs the active calendar with each method in both recruitment designs, using common generated outcome streams. Its Bayesian EXNEX sanity path uses a stated fixed threshold to avoid conflating operational checking with calibration. `--quick` omits the two-way MCMC method. The complete script is a small integration check, not the full production simulation. `validate_simulation_design()` checks the complete requested design before calibration/sampling and reports intentional closures before required quotas as diagnostics.
+
+**Execution status:** these new calendar and expansion files require execution in an R-enabled environment. This document does not claim a new PASS count or a completed production run. Historical CSVs in `validation/results/` retain their original scope unless regenerated by an observed run of the updated code. In particular, the old D6 prior-change check and D8 `n > Simon$n1` check did not establish post-rejection expansion and have been replaced.
+
+## Numerical and validation limitations carried forward
+
+The previous no-borrowing exact operating-characteristic table describes a simpler policy with expansion disabled and without these administrative windows. It remains a useful mathematical benchmark; its sample sizes are primary-test sample sizes and are not new expanded-policy totals.
+
+The historical JAGS replay had terminal efficacy-label agreement in 24/24 EXNEX cohorts and 23/24 two-way cohorts, but first efficacy/futility action **and time** agreement in only 22/24 and 21/24. Production-stopped histories cannot reveal a counterfactual JAGS policy's later action. These discrepancies remain relevant; the calendar update does not resolve them. See `method-computation-2026-12-07.md` for the corrected scope.
+
+One-way quadrature approximates a model with finite mu, tau and response grids. It is not the untruncated continuous EXNEX posterior; matching JAGS requires matching those priors and bounds, and grid/truncation sensitivity can change decisions. Two-way fits add Monte Carlo approximation. Normalized predictable finite mixtures retain their e-value validity under the stated conditional null; that fact does not prove numerical equivalence or power equivalence. The extended-count Beta grid-cell calculation now uses log probabilities to reduce tail underflow, with a dedicated numerical regression.
+
+Data-dependent opening, new model levels, reopening, response-adaptive patient allocation, delayed-outcome mechanisms, shared recruitment-resource constraints, and additional platform multiplicity rules remain separate extensions. They are not inferred from the current calendar options.

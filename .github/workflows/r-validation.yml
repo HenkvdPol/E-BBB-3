@@ -31,6 +31,8 @@ jobs:
         run: Rscript Additional_files/tests/parse_all.R
       - name: Unit, regression and validity tests of additional_functions.R
         run: Rscript Additional_files/tests/run_tests.R
+      - name: Integrated platform calendar and expansion sanity checks
+        run: Rscript Additional_files/validation/platform_schedule_checks.R
       - name: Legacy framework engine checks
         run: Rscript Additional_files/legacy/checks/fw_engine.R
       - name: Fork safety of simulate.R with an OpenMP-threaded BLAS (as in cluster R modules)
@@ -55,8 +57,10 @@ jobs:
       - name: Full exact, validity, regression and unit checks
         run: |
           Rscript Additional_files/tests/run_tests.R --slow
+          Rscript Additional_files/validation/platform_schedule_checks.R
           Rscript Additional_files/legacy/checks/fw_validity.R
           Rscript Additional_files/legacy/checks/exact_checks.R
           Rscript Additional_files/legacy/checks/regression.R
           Rscript Additional_files/legacy/checks/unit_flex.R
           Rscript Additional_files/validation/audit_checks.R
+

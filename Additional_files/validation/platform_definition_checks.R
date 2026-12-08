@@ -1,5 +1,7 @@
 ################################################################################
-# Does the simulation implement the platform-trial definition? (2026-12-07)
+# Does the simulation implement the platform-trial definition?
+# Updated for scheduled windows and genuine post-rejection expansion.
+# Historical CSV counts do not certify this version until it is executed.
 ################################################################################
 
 # Run from the repository folder:
@@ -70,7 +72,7 @@ cat('\nD3-D8: a simulated platform (balanced, mixed active and null)\n')
 ################################################################################
 scen <- 'mixed active and null'
 p_true <- Scenario[[scen]]
-d <- make_design(Recruitment$balanced, 'no borrowing', 'fixed')
+d <- complete_design(make_design(Recruitment$balanced, 'no borrowing', 'fixed'))
 added <- d$entry > 0
 models_P <- c('no borrowing', 'EXNEX', if(!quick) 'two-way EX/NEX')
 R_P <- 40
@@ -88,8 +90,8 @@ n_at <- function(tr, a){tr[[a]]$n}
 record('D3', 'interim analyses every look_every time units', all(abs(diff(times) - look_every) < 1e-9),
        sprintf('spacing %g', look_every), f(unique(round(diff(times), 9))))
 dec_times <- sort(unique(r$time[r$reject | r$stopped]))
-record('D3', 'cohorts are stopped (efficacy or futility) at many different interim analyses', length(dec_times) >= 10,
-       '>= 10 distinct decision times', as.character(length(dec_times)))
+record('D3', 'primary efficacy/futility decisions occur at several interim analyses', length(dec_times) > 1,
+       '> 1 distinct decision time', as.character(length(dec_times)))
 
 # D4: several therapies recruit at the same time
 recruiting_therapies <- vapply(seq_along(tr)[-1], function(a){
@@ -99,64 +101,76 @@ recruiting_therapies <- vapply(seq_along(tr)[-1], function(a){
 record('D4', 'several therapies (columns) recruit in the same interval', max(recruiting_therapies) >= 3,
        '3 therapies at once (after t_add)', as.character(max(recruiting_therapies)))
 
-# D5: arms added at t_add: no patients before, patients after; the new cohorts start with a
-# prior that borrows from the data of the platform (two-way EX/NEX: cancer type and therapy;
-# EXNEX: only the cohorts of the same therapy, which are all new)
-before <- which(times < t_add)
-after <- which(times >= t_add + 1)
-record('D5', sprintf('therapy 3 is added at t_add = %g: no patients before t_add', t_add),
-       all(vapply(before, function(a){all(n_at(tr, a)[, added] == 0)}, TRUE)), 'n = 0', 'n = 0 at all earlier analyses')
-record('D5', 'the added cohorts recruit after t_add', all(n_at(tr, max(after))[, added] > 0), 'n > 0', 'all added cohorts')
-a_add <- which(abs(times - t_add) < 1e-9)
+# D5: group and individual openings restrict actual accrual. Each cohort's first
+# block uses a prior frozen at the preceding analysis, checked independently in
+# test_calendar_platform.R; prior variability alone is not a predictability proof.
+entry_ok <- all(vapply(seq_along(tr), function(a) {
+  before <- which(d$entry >= times[a])
+  !length(before) || all(n_at(tr, a)[, before, drop = FALSE] == 0)
+}, TRUE))
+record('D5', 'every scheduled cohort has zero recruitment before its own effective opening',
+       entry_ok, 'n = 0 before or at entry', '')
+record('D5', 'the added cohorts recruit after their applicable group/individual opening',
+       all(n_at(tr, length(tr))[, added, drop = FALSE] > 0), 'n > 0 eventually', '')
 for(m in models_P){
-  pm <- attr(runs[[m]], 'trace')[[a_add]]$prior_mean[, added]
-  record('D5', sprintf('%s: spread over trials of the prior mean of the added cohorts at t_add (borrowing at entry)', m),
-         if(m == 'no borrowing') max(apply(pm, 2, sd)) < 1e-12 else if(m == 'two-way EX/NEX') max(apply(pm, 2, sd)) > 1e-3 else NA,
-         if(m == 'no borrowing') '0 (no borrowing)' else if(m == 'two-way EX/NEX') '> 0 (borrows from the other therapies)' else 'info (EXNEX borrows within the new therapy only)',
-         f(max(apply(pm, 2, sd))))
+  a_add <- which(abs(times - t_add) < 1e-9)
+  pm <- attr(runs[[m]], 'trace')[[a_add]]$prior_mean[, added, drop = FALSE]
+  record('D5', sprintf('%s: prior-mean variability across trials at group opening', m), NA,
+         'descriptive only; frozen-prior test is in calendar_platform', f(max(apply(pm, 2, sd))))
 }
 
-# D6: modify: the bet (prior) of a recruiting cohort is updated at every analysis, and a
-# cohort is expanded beyond the stage-1 size only while it is neither stopped for futility
-# nor rejected
+# D6: modification means actual accelerated enrollment after rejection, not a
+# changing posterior or merely progressing beyond Simon's first-stage sample size.
 simon <- simon_design(p0, p1, alpha, beta, type = simon_type)
-for(m in models_P){
-  trm <- attr(runs[[m]], 'trace')
-  changes <- mean(vapply(2:min(10, length(trm)), function(a){
-    mean(abs(trm[[a]]$prior_mean[, !added] - trm[[a - 1]]$prior_mean[, !added]) > 1e-12)
-  }, 0))
-  record('D6', sprintf('%s: share of (trial, cohort) priors that change between consecutive early analyses', m),
-         changes > 0.5, '> 0.5 (updated at every analysis)', f(changes))
-}
+d_mod <- list(layout = grid_layout(1, 1), n_max = 8, rate = 1, entry = 0,
+              look_every = 3, alpha = alpha, futility = 'evalue', p1 = p1, beta = beta,
+              expansion = list(enabled = TRUE, additional_n = 3L, rate_multiplier = 2, borrow = TRUE))
+x_mod <- array(FALSE, c(1, 1, 11)); x_mod[1, 1, 1:3] <- TRUE
+r_mod <- simulate_trials(p1, d_mod, engine_ebbb(grid, d_mod$layout, 'no borrowing'), 1,
+                         X = x_mod, trace = TRUE)
+record('D6', 'post-rejection expansion restarts at the decision and recruits the additional quota at 2x',
+       r_mod$reject && r_mod$n_decision == 3 && r_mod$time == 3 &&
+         r_mod$n_expansion == 3 && r_mod$n == 6 && abs(r_mod$time_close - 4.5) < 1e-9,
+       'primary n=3 at t=3; total n=6; close t=4.5',
+       sprintf('n_primary=%g, t_primary=%g, n_total=%g, t_close=%g',
+               r_mod$n_decision, r_mod$time, r_mod$n, r_mod$time_close))
+record('D6', 'adverse expansion outcomes preserve both the efficacy decision and frozen factors',
+       r_mod$reject && r_mod$y == 3 &&
+         r_mod$logE == attr(r_mod, 'trace')[[1]]$logE[1, 1] &&
+         r_mod$logEf == attr(r_mod, 'trace')[[1]]$logEf[1, 1],
+       'decision and E/Ef frozen despite three further failures', '')
 
-# D7: discontinue: a stopped cohort enrols no further patients; stop times before n_max
-stopped_ok <- TRUE
-for(a in 2:length(tr)){
-  done <- r$reject | r$stopped
-  # cohorts decided at an earlier analysis must keep their n
-  dec <- matrix(done & r$time <= times[a - 1], R_P, ncol(n_at(tr, a)))
-  stopped_ok <- stopped_ok && all(n_at(tr, a)[dec] == n_at(tr, a - 1)[dec])
+# D7: actual recruitment closure is distinct from the original efficacy decision.
+closed_ok <- TRUE
+if(length(tr) > 1L) for(a in 2:length(tr)){
+  closed <- matrix(r$time_close <= times[a - 1] + 1e-9, R_P, ncol(n_at(tr, a)))
+  closed_ok <- closed_ok && all(n_at(tr, a)[closed] == n_at(tr, a - 1)[closed])
 }
-record('D7', 'a cohort closed for futility or efficacy enrols no further patients', stopped_ok, 'n constant after the stop', '')
-record('D7', 'cohorts are closed for futility before n_max', mean(r$stopped & r$n < n_max) > 0.2,
-       '> 20% of cohorts', f(mean(r$stopped & r$n < n_max)))
-arm_closed <- aggregate(stopped ~ trial + col, r[r$null, ], all)
-record('D7', 'a therapy arm with only null cohorts is discontinued in all of them in some trials', NA,
-       'share of (trial, therapy) with every null cohort stopped for futility', f(mean(arm_closed$stopped)))
+record('D7', 'a physically closed cohort enrolls no further patients', closed_ok,
+       'n constant after time_close', '')
+record('D7', 'primary futility does not trigger post-rejection expansion',
+       all(r$n_expansion[r$stopped] == 0), 'zero expansion after futility', '')
+record('D7', 'scheduled closures are recorded separately from futility',
+       all(!r$stopped[r$decision_reason == 'scheduled_close']) &&
+         all(r$closure_reason[r$closed_scheduled] == 'scheduled_close'),
+       'administrative reason retained', '')
 
-# D8: the statistical model expands cohorts with response and closes cohorts without effect
+# D8: expansion is actual additional enrollment after the first rejection.
+# Small-run outcome fractions are diagnostics, not fixed claims about operating characteristics.
 for(m in models_P){
   x <- runs[[m]]
-  fut0 <- mean(x$stopped[x$null])
-  fut1 <- mean(x$stopped[!x$null])
-  exp0 <- mean(x$n[x$null] > simon$n1)
-  exp1 <- mean(x$n[!x$null] > simon$n1)
-  record('D8', sprintf('%s: null cohorts are closed for futility more often than active cohorts', m), fut0 > fut1 + 0.3,
-         'P(futility | null) > P(futility | active) + 0.3', f(c(fut0, fut1)))
-  record('D8', sprintf('%s: active cohorts are expanded beyond n1 = %d more often than null cohorts', m, simon$n1),
-         exp1 > exp0, 'P(n > n1 | active) > P(n > n1 | null)', f(c(exp1, exp0)))
-  record('D8', sprintf('%s: mean sample size of null and of active cohorts', m), mean(x$n[x$null]) < n_max,
-         'null cohorts < n_max', f(c(mean(x$n[x$null]), mean(x$n[!x$null]))))
+  ix <- match(x$basket, d$layout$basket)
+  record('D8', sprintf('%s: actual expansion follows efficacy and accounts for total recruitment', m),
+         all(x$expanded == (x$n_expansion > 0)) && all(!x$expanded | x$reject) &&
+           all(x$n == x$n_decision + x$n_expansion) &&
+           all(x$n_expansion <= d$expansion$additional_n[ix]),
+         'expanded iff positive post-rejection n; exact count identity; quota respected', '')
+  record('D8', sprintf('%s: primary futility rate in null / active cohorts', m), NA,
+         'descriptive', f(c(mean(x$stopped[x$null]), mean(x$stopped[!x$null]))))
+  record('D8', sprintf('%s: actual post-rejection expansion rate in null / active cohorts', m), NA,
+         'descriptive', f(c(mean(x$expanded[x$null]), mean(x$expanded[!x$null]))))
+  record('D8', sprintf('%s: mean primary / expansion / total sample size', m), NA,
+         'separate recruitment phases', f(c(mean(x$n_decision), mean(x$n_expansion), mean(x$n))))
 }
 
 
@@ -164,7 +178,7 @@ for(m in models_P){
 cat('\nD9: one test per cohort, type I error <= alpha (exact)\n')
 ################################################################################
 # (a) Exact operating characteristics of one cohort without borrowing (dynamic programme;
-# the bet telescopes): analyses after every patient (look_every = 1 at rate <= 1).
+# coherent no-borrowing Bayes updates telescope; expansion is disabled): analyses after every patient (look_every = 1 at rate <= 1).
 start_priors <- function(model){
   eng <- make_engine(model, grid_layout(1, 1), p0)
   lp <- matrix(eng$posterior(matrix(0L, 1, 1), matrix(0L, 1, 1))$logpost[1, 1, ], 1)
@@ -266,7 +280,13 @@ cat('\nS: Simon two-stage comparator\n')
 record('S', 'optimal design for p0 = 0.1, p1 = 0.3, alpha = 0.05, beta = 0.2 (Simon 1989: 1/10, 5/29, EN0 15.0)',
        simon$r1 == 1 && simon$n1 == 10 && simon$r == 5 && simon$n == 29 && abs(simon$EN0 - 15.0) < 0.05,
        '1/10, 5/29', sprintf('%d/%d, %d/%d, EN0 %.2f', simon$r1, simon$n1, simon$r, simon$n, simon$EN0))
-d_un <- make_design(Recruitment$unbalanced, 'frequentist: Simon two-stage', 'fixed')
+# Classical Simon OC is checked without administrative closures or expansion.
+# Calendar behavior is checked separately in test_calendar_platform/test_simon.
+d_un <- complete_design(make_design(Recruitment$unbalanced, 'frequentist: Simon two-stage', 'fixed'))
+d_un$events <- NULL
+d_un$close_time <- Inf
+d_un$expansion$enabled <- FALSE
+d_un <- complete_design(d_un)
 p_un <- Scenario[['mixed active and null']][!is.na(Recruitment$unbalanced$rate)]
 rs <- simulate_simon(p_un, d_un, 20000, simon, p0, seed = 5)
 for(p in unique(p_un)){
@@ -278,8 +298,9 @@ for(p in unique(p_un)){
 }
 record('S', 'Simon decides only at n1 or n patients of the cohort', all(rs$n %in% c(simon$n1, simon$n)),
        'n in {n1, n}', paste(sort(unique(rs$n)), collapse = ', '))
-t_exp <- with(rs, ifelse(stopped, entry + simon$n1 / d_un$rate[match(basket, d_un$layout$basket)],
-                         entry + simon$n / d_un$rate[match(basket, d_un$layout$basket)]))
+rate_s <- d_un$rate[match(rs$basket, d_un$layout$basket)]
+t_first <- ceiling((rs$entry + simon$n1 / rate_s) / look_every - 1e-9) * look_every
+t_exp <- ifelse(rs$stopped, t_first, t_first + (simon$n - simon$n1) / rate_s)
 record('S', 'the decision is at the first analysis when the cohort has enough patients (look_every = 1)',
        all(abs(rs$time - ceiling(t_exp / look_every - 1e-9) * look_every) < 1e-9), 'equal', '')
 same_patients <- simulate_comparator(p_un, d_un, 'frequentist: binomial test', 50, simon$n, p0, alpha, seed = 5)

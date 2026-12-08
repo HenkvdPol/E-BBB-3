@@ -143,6 +143,7 @@ check("setting.R: eBBB scenarios present", all(c("global null", "biomarker 1 act
 ## Fixed design with the rule of eBBB (futility_rule = 'none': efficacy or n_max): every basket
 ## ends rejected or at n_max
 st$futility_rule <- "none"
+st$Platform <- NULL  # Isolate the original eBBB policy from new calendar/expansion settings.
 d <- md(st$Recruitment$balanced, "no borrowing", "fixed"); e <- me("no borrowing", d$layout, rep(p1, 12))
 sim <- simulate_trials(rep(c(p0, p1), 6), d, e, n_sim = 4, seed = 3)
 check("fixed design: every basket rejected or at n_max, none stopped for futility",

@@ -15,12 +15,12 @@
 # Saves alongside the selected results, per recruitment design:
 #   Figures/fig_main_<recruitment>        type I error and power per scenario and method
 #   Figures/fig_baskets_<recruitment>     rejection rate per basket (mean +/- 2 SE), all scenarios
-#   Figures/fig_samplesize_<recruitment>  mean sample size per basket (cohort), all scenarios
+#   Figures/fig_samplesize_<recruitment>  primary, expansion and total N per cohort
 #   Figures/fig_tradeoff_<recruitment>    mean power against mean sample size per cohort
 #   Tables/table_<recruitment>            per scenario and model: type I error, type II error,
 #                                         power and sample size per null and active cohort,
 #                                         each with its standard-error interval; .csv and .tex
-#   Tables/samplesize_<recruitment>.csv   per basket: mean sample size, early stops, expansion
+#   Tables/samplesize_<recruitment>.csv   primary/expansion/total N and scheduled closure
 #   Tables/statistics_<recruitment>.csv   all statistics per scenario and model, FWER included
 # The figures as .png and .pdf. The legend and the table name the type of every method:
 # e-value (sequential), frequentist or Bayesian.
@@ -52,6 +52,7 @@ source('additional_functions.R')
 folder <- resolve_run_folder(horizon, run_id)
 run_file <- file.path(folder, 'run.rds')
 Run <- if(file.exists(run_file)) readRDS(run_file) else NULL
+legacy_settings_unknown <- is.null(Run)
 if(!is.null(Run)){
   if(!isTRUE(Run$complete) || !is.list(Run$settings) || !identical(Run$horizon, horizon)){
     stop('The selected run has incomplete or inconsistent saved metadata: ', folder)
@@ -69,6 +70,8 @@ if(!is.null(Run)){
 if(!exists('futility_rule')) futility_rule <- 'none'
 if(!exists('simon_type')) simon_type <- 'optimal'
 Simon <- if(!is.null(Run$simon)) Run$simon else simon_design(p0, p1, alpha, beta, type = simon_type)
+# A current setting.R must never invent an expansion policy for an older run.
+Platform <- if(!is.null(Run$settings$Platform)) Run$settings$Platform else NULL
 
 result_file <- file.path(folder, 'results.Rdata')
 if(!legacy_selection && file.exists(result_file)){
@@ -104,6 +107,7 @@ dir.create(file.path(folder, 'Tables'), showWarnings = FALSE, recursive = TRUE)
 # Null basket: p <= p0. Runs before 2026-11-30 marked basket (1,1) of the additive
 # scenario (p = p0 up to rounding, 1e-17 above) as active; this corrects it.
 Results$null <- Results$p_true <= p0 + 1e-12
+Results <- reporting_columns(Results, n_stage1 = Simon$n1)
 
 
 ################################################################################
@@ -126,8 +130,8 @@ model_colours <- c('no borrowing' = '#000000', 'power, equal' = '#E69F00', 'powe
                    'Bayesian: no borrowing' = '#882255', 'Bayesian: EXNEX' = '#332288')
 type_shapes <- c('e-value' = 21, 'frequentist' = 24, 'Bayesian' = 22)
 type_labels <- c('e-value' = 'E-value (sequential)',
-                 'frequentist' = sprintf('Frequentist (binomial: n = %d; Simon: n1 = %d, n = %d)', n_fixed, Simon$n1, Simon$n),
-                 'Bayesian' = sprintf('Bayesian (one analysis at n = %d)', n_fixed))
+                 'frequentist' = 'Frequentist',
+                 'Bayesian' = 'Bayesian')
 
 # Names in the figures and tables: the type of method, then what it borrows from. In the
 # platform, every biomarker group (column) is one targeted therapy.
@@ -151,7 +155,7 @@ models_to_plot <- NULL
 if(!is.null(models_to_plot)){
   Results <- Results[Results$engine %in% models_to_plot, ]
 }
-models_in <- intersect(Models, levels(droplevels(Results$engine)))
+models_in <- intersect(Models, unique(as.character(Results$engine)))
 
 
 ################################################################################
@@ -165,18 +169,33 @@ z_se <- 2
 Results$type <- comparator_type(as.character(Results$engine))
 note_methods <- function(recruitment){
   # Stopping rules and rounded thresholds of the selected run.
+  if(legacy_settings_unknown){
+    return('Legacy run: original stopping, analysis and expansion settings are unavailable. Hypothesis labels use current setting.R; verify against the original study settings.')
+  }
   txt <- if(horizon == 'open'){
-    sprintf('E-value methods: efficacy E >= %g or futility E^f >= %g (p1 = %g); n_cap = %d is computational censoring.',
+    sprintf('E-value primary test: efficacy E >= %g or futility E^f >= %g (p1 = %g); n_cap = %d is computational censoring.',
             1 / alpha, 1 / beta, p1, n_cap)
   }else if(futility_rule == 'evalue'){
-    sprintf('E-value methods: efficacy E >= %g, futility E^f >= %g (p1 = %g) or completion at n_max = %d.',
+    sprintf('E-value primary test: efficacy E >= %g, futility E^f >= %g (p1 = %g) or completion at n_max = %d.',
             1 / alpha, 1 / beta, p1, n_max)
   }else{
-    sprintf('E-value methods: efficacy E >= %g or completion at n_max = %d.', 1 / alpha, n_max)
+    sprintf('E-value primary test: efficacy E >= %g or completion at n_max = %d.', 1 / alpha, n_max)
   }
   txt <- paste0(txt, sprintf(' Analyses every %g time unit(s).', look_every))
-  txt <- paste0(txt, sprintf('\nComparators: binomial and Bayesian tests at n = %d per cohort; Simon: stop after %d with <= %d responses, reject with > %d of %d.',
-                             n_fixed, Simon$n1, Simon$r1, Simon$r, Simon$n))
+  if(isTRUE(Platform$expansion$enabled)){
+    txt <- paste0(txt, sprintf('\nAfter efficacy rejection: up to %d additional patients at %g times the original rate; the first decision is retained.',
+                               Platform$expansion$additional_n, Platform$expansion$rate_multiplier))
+  }
+  if(!is.null(Platform$events) && nrow(Platform$events)){
+    txt <- paste0(txt, ' Scheduled cohort/group openings and closures also apply (saved study calendar).')
+  }
+  if(any(models_in %in% c('frequentist: binomial test', 'Bayesian: no borrowing', 'Bayesian: EXNEX'))){
+    txt <- paste0(txt, sprintf('\nBinomial/Bayesian primary tests: planned quota n = %d per cohort; scheduled closures may end recruitment earlier.', n_fixed))
+  }
+  if('frequentist: Simon two-stage' %in% models_in){
+    txt <- paste0(txt, sprintf('\nSimon: pause at %d patients for stage 1; stop with <= %d responses, otherwise reject with > %d of %d.',
+                               Simon$n1, Simon$r1, Simon$r, Simon$n))
+  }
   th <- if(!is.null(Thresholds)) Thresholds[Thresholds$recruitment == recruitment, , drop = FALSE] else NULL
   if(!is.null(th) && nrow(th)){
     descriptions <- vapply(seq_len(nrow(th)), function(i){
@@ -197,25 +216,16 @@ note_methods <- function(recruitment){
 # One row per trial: false rejections, missed active baskets, sample sizes.
 Trials <- summarise_trials(Results)
 
-# Per basket (cohort): rejection rate, sample size, futility stops and expansion beyond the
-# stage-1 size of Simon's design (n1), with their standard errors over the trials.
-Results$expanded <- Results$n > Simon$n1
-Results$n2 <- Results$n^2
-Baskets <- aggregate(cbind(reject, n, n2, stopped, expanded) ~ recruitment + scenario + engine + basket + null + p_true,
-                     Results, mean)
-Baskets$trials <- aggregate(reject ~ recruitment + scenario + engine + basket + null + p_true, Results, length)$reject
-Baskets$reject_se <- sqrt(Baskets$reject * (1 - Baskets$reject) / Baskets$trials)
-Baskets$n_se <- sqrt(pmax(Baskets$n2 - Baskets$n^2, 0) / pmax(Baskets$trials - 1, 1))
-Baskets$entry <- if(!is.null(Results$entry)){
-  aggregate(entry ~ recruitment + scenario + engine + basket + null + p_true, Results, mean)$entry
-}else{
-  NA
-}
-Baskets$n2 <- NULL
+# Per cohort: the original primary decision, subsequent expansion, and total N.
+# Unknown historical expansion fields stay NA rather than becoming N > n1.
+Baskets <- summarise_baskets(Results, n_stage1 = Simon$n1)
+Baskets$n <- Baskets$n_mean
+Baskets$n_decision <- Baskets$n_decision_mean
+Baskets$n_expansion <- Baskets$n_expansion_mean
 
 # Mean and standard error of a per-trial quantity
 mean_se <- function(x){
-  x <- x[is.finite(x)]
+  if(!length(x) || any(!is.finite(x))) return(c(mean = NA_real_, se = NA_real_))
   return(c(mean = mean(x), se = sd(x) / sqrt(length(x))))
 }
 
@@ -230,14 +240,37 @@ summary_cell <- function(x){
   nc <- mean_se(x$N / (x$n_null + x$n_active))
   f0 <- if(x$n_null[1] > 0) mean_se(x$fut_null / x$n_null) else c(NA, NA)
   f1 <- if(x$n_active[1] > 0) mean_se(x$fut_active / x$n_active) else c(NA, NA)
-  return(data.frame(recruitment = x$recruitment[1], scenario = x$scenario[1], engine = x$engine[1],
+  out <- data.frame(recruitment = x$recruitment[1], scenario = x$scenario[1], engine = x$engine[1],
                     trials = nrow(x),
                     typeI = ti[[1]], typeI_se = ti[[2]],
                     power = pw[[1]], power_se = pw[[2]], typeII = 1 - pw[[1]], typeII_se = pw[[2]],
                     n_null = n0[[1]], n_null_se = n0[[2]], n_active = n1[[1]], n_active_se = n1[[2]],
                     n_cohort = nc[[1]], n_cohort_se = nc[[2]], N = nn[[1]], N_se = nn[[2]],
                     futility_null = f0[[1]], futility_active = f1[[1]],
-                    FWER = fw[[1]], FWER_se = fw[[2]]))
+                    FWER = fw[[1]], FWER_se = fw[[2]])
+  for(phase in c('decision', 'expansion')){
+    total <- mean_se(x[[paste0('N_', phase)]])
+    per_cohort <- mean_se(x[[paste0('N_', phase)]] / (x$n_null + x$n_active))
+    out[[paste0('N_', phase)]] <- total[[1]]
+    out[[paste0('N_', phase, '_se')]] <- total[[2]]
+    out[[paste0('n_', phase, '_cohort')]] <- per_cohort[[1]]
+    out[[paste0('n_', phase, '_cohort_se')]] <- per_cohort[[2]]
+    for(group in c('null', 'active')){
+      den <- x[[paste0('n_', group)]]
+      v <- if(all(den > 0)) mean_se(x[[paste0('N_', phase, '_', group)]] / den) else c(NA, NA)
+      nm <- paste0('n_', phase, '_', group)
+      out[[nm]] <- v[[1]]
+      out[[paste0(nm, '_se')]] <- v[[2]]
+    }
+  }
+  for(metric in c('expanded', 'expansion_triggered', 'closed_scheduled')){
+    for(group in c('null', 'active')){
+      den <- x[[paste0('n_', group)]]
+      nm <- paste0(metric, '_', group)
+      out[[nm]] <- if(all(den > 0)) mean_se(x[[nm]] / den)[[1]] else NA_real_
+    }
+  }
+  return(out)
 }
 g <- interaction(Trials$recruitment, Trials$scenario, Trials$engine, drop = TRUE, lex.order = TRUE)
 Summary <- do.call(rbind, lapply(split(Trials, g), summary_cell))
@@ -255,11 +288,11 @@ figure_main <- function(recruitment){
   # recruitment = name in setting.R
   # Left: mean type I error per null cohort (dashed: alpha). Middle: mean power per active
   # cohort, i.e. 1 - type II error (dashed: 1 - beta). Bars: mean +/- z_se standard errors.
-  # Third panel: mean sample size per null cohort (open symbol) and per active cohort (filled).
+  # Third panel: total N, including expansion, by null/active cohort status.
   x <- Summary[Summary$recruitment == recruitment, ]
   lab_t1 <- 'Type I error per null cohort'
   lab_pw <- 'Power per active cohort (= 1 - type II error)'
-  lab_n <- 'Sample size per cohort (open: null, filled: active)'
+  lab_n <- 'Total N incl. expansion (open: null, filled: active)'
   labs3 <- c(lab_t1, lab_pw, lab_n)
   long <- rbind(data.frame(scenario = x$scenario, engine = x$engine, measure = lab_t1, value = x$typeI, se = x$typeI_se,
                            active = FALSE, upper = 1),
@@ -274,7 +307,7 @@ figure_main <- function(recruitment){
   long$engine <- factor(long$engine, levels = rev(models_in))
   long$type <- factor(comparator_type(as.character(long$engine)), levels = names(type_shapes))
   long$fill <- ifelse(long$active | long$measure != lab_n, model_colours[as.character(long$engine)], 'white')
-  refs <- data.frame(measure = factor(c(lab_t1, lab_pw, lab_n), levels = labs3), ref = c(alpha, 1 - beta, Simon$n1))
+  refs <- data.frame(measure = factor(c(lab_t1, lab_pw), levels = labs3), ref = c(alpha, 1 - beta))
   p <- ggplot(long, aes(value, engine, colour = engine, fill = fill, shape = type)) +
     geom_vline(data = refs, aes(xintercept = ref), linetype = 'dashed', colour = 'grey40') +
     geom_linerange(aes(xmin = pmax(value - z_se * se, 0), xmax = pmin(value + z_se * se, upper)), linewidth = 0.4) +
@@ -286,8 +319,8 @@ figure_main <- function(recruitment){
     facet_grid(scenario ~ measure, scales = 'free_x', labeller = labeller(scenario = label_wrap_gen(18))) +
     labs(x = NULL, y = NULL, shape = 'type',
          title = sprintf('Type I error and power (%s recruitment, %s run)', recruitment, horizon),
-         subtitle = paste0('Dashed: alpha = ', alpha, ', 1 - beta = ', 1 - beta, ' and Simon stage 1 (n1 = ', Simon$n1,
-                           '). Bars: +/- ', z_se, ' SE.\n',
+         subtitle = paste0('Dashed: alpha = ', alpha, ' and power reference 1 - beta = ', 1 - beta,
+                           ' (not a finite-horizon power guarantee). Bars: +/- ', z_se, ' Monte Carlo SE.\n',
                            note_methods(recruitment))) +
     theme_bw(base_size = 9) +
     theme(legend.position = 'bottom', strip.text.y = element_text(angle = 0))
@@ -335,23 +368,22 @@ figure_baskets <- function(recruitment){
 ################################################################################
 
 figure_samplesize <- function(recruitment){
-  # recruitment = name in setting.R
-  # Mean number of patients per cohort (+/- z_se SE). Open symbols: null cohorts; filled:
-  # active cohorts. Dotted line: Simon's stage-1 size n1; dashed: n_max (fixed design).
+  # Three phases are displayed together so post-rejection recruitment is visible.
+  # Open symbols: null cohorts; filled: active cohorts. N is averaged across all
+  # trials, including zeros when expansion was not triggered.
   b <- Baskets[Baskets$recruitment == recruitment, ]
+  phases <- c('At primary decision', 'Expansion after rejection', 'Total recruited')
+  keep <- c('scenario', 'engine', 'basket', 'null')
+  b <- rbind(data.frame(b[, keep], phase = phases[1], n = b$n_decision, n_se = b$n_decision_se),
+             data.frame(b[, keep], phase = phases[2], n = b$n_expansion, n_se = b$n_expansion_se),
+             data.frame(b[, keep], phase = phases[3], n = b$n, n_se = b$n_se))
+  b <- b[!is.na(b$n), ]
+  b$phase <- factor(b$phase, levels = phases)
   b$engine <- factor(b$engine, levels = models_in)
   b$type <- factor(comparator_type(as.character(b$engine)), levels = names(type_shapes))
   b$fill <- ifelse(b$null, 'white', model_colours[as.character(b$engine)])
-  # Bars are cut at the largest possible sample size of the method
-  b$n_top <- ifelse(b$engine == 'frequentist: Simon two-stage', Simon$n,
-                    ifelse(comparator_type(as.character(b$engine)) == 'e-value', if(horizon == 'fixed') n_max else n_cap, n_fixed))
   p <- ggplot(b, aes(basket, n, colour = engine, shape = type, fill = fill)) +
-    geom_hline(yintercept = Simon$n1, linetype = 'dotted', colour = 'grey40')
-  if(is.finite(n_max) && horizon == 'fixed'){
-    p <- p + geom_hline(yintercept = n_max, linetype = 'dashed', colour = 'grey40')
-  }
-  p <- p +
-    geom_linerange(aes(ymin = pmax(n - z_se * n_se, 0), ymax = pmin(n + z_se * n_se, n_top)),
+    geom_linerange(aes(ymin = pmax(n - z_se * n_se, 0), ymax = n + z_se * n_se),
                    position = position_dodge(width = 0.8), linewidth = 0.4) +
     geom_point(position = position_dodge(width = 0.8), size = 1.6, stroke = 0.6) +
     scale_shape_manual(values = type_shapes, labels = type_labels, drop = TRUE) +
@@ -359,13 +391,12 @@ figure_samplesize <- function(recruitment){
     scale_fill_identity() +
     guides(colour = guide_legend(ncol = 3, override.aes = list(shape = 16)),
            shape = guide_legend(override.aes = list(fill = 'grey40', colour = 'grey40'))) +
-    facet_wrap(~ scenario, ncol = 2) +
+    facet_grid(scenario ~ phase, scales = 'free_y') +
     labs(x = 'cohort (cancer type - biomarker group/therapy)', y = 'mean sample size per cohort', colour = 'method',
          shape = 'type',
-         title = sprintf('Sample size per cohort (%s recruitment, %s run)', recruitment, horizon),
-         subtitle = paste0('Filled: active cohorts; open: null cohorts. Dotted: Simon stage 1 (n1 = ', Simon$n1, ')',
-                           if(horizon == 'fixed') paste0('; dashed: n_max = ', n_max) else '',
-                           '. Bars: +/- ', z_se, ' SE.\n', note_methods(recruitment))) +
+         title = sprintf('Primary, expansion and total sample size (%s recruitment, %s run)', recruitment, horizon),
+         subtitle = paste0('Filled: active cohorts; open: null cohorts. Expansion is recruitment after the first rejection.',
+                           ' Unknown historical expansion is omitted. Bars: +/- ', z_se, ' Monte Carlo SE.\n', note_methods(recruitment))) +
     theme_bw(base_size = 10) +
     theme(legend.position = 'bottom', legend.box = 'vertical',
           axis.text.x = element_text(angle = 45, hjust = 1))
@@ -390,7 +421,7 @@ figure_tradeoff <- function(recruitment){
     guides(colour = guide_legend(ncol = 3, override.aes = list(shape = 16)),
            shape = guide_legend(override.aes = list(fill = 'grey40', colour = 'grey40'))) +
     facet_wrap(~ scenario, ncol = 3, scales = 'free_x') +
-    labs(x = 'mean sample size per cohort (all cohorts)', y = 'mean power over active cohorts', colour = 'method',
+    labs(x = 'mean total sample size per cohort, including expansion', y = 'mean power over active cohorts', colour = 'method',
          shape = 'type',
          title = sprintf('Power against sample size (%s recruitment, %s run)', recruitment, horizon),
          subtitle = note_methods(recruitment)) +
@@ -407,8 +438,9 @@ figure_tradeoff <- function(recruitment){
 table_summary <- function(recruitment){
   # recruitment = name in setting.R
   # Returns the main table with numbers (for .csv) and writes nothing: type I error per null
-  # cohort, type II error and power per active cohort, mean sample size per null and per
-  # active cohort. Intervals of percentages are cut at 0 and 100. No FWER (see
+  # cohort, type II error and power per active cohort, primary/expansion/total N
+  # per null and active cohort. Existing n_null/n_active columns mean total N.
+  # Intervals of percentages are cut at 0 and 100. No FWER (see
   # table_statistics).
   x <- Summary[Summary$recruitment == recruitment, ]
   lo <- function(m, se, floor = -Inf){pmax(floor, m - z_se * se)}
@@ -418,8 +450,17 @@ table_summary <- function(recruitment){
                     typeI_pct = 100 * x$typeI, typeI_lo = 100 * lo(x$typeI, x$typeI_se, 0), typeI_hi = 100 * hi(x$typeI, x$typeI_se, 1),
                     typeII_pct = 100 * x$typeII, typeII_lo = 100 * lo(x$typeII, x$typeII_se, 0), typeII_hi = 100 * hi(x$typeII, x$typeII_se, 1),
                     power_pct = 100 * x$power, power_lo = 100 * lo(x$power, x$power_se, 0), power_hi = 100 * hi(x$power, x$power_se, 1),
-                    n_null = x$n_null, n_null_lo = lo(x$n_null, x$n_null_se), n_null_hi = hi(x$n_null, x$n_null_se),
-                    n_active = x$n_active, n_active_lo = lo(x$n_active, x$n_active_se), n_active_hi = hi(x$n_active, x$n_active_se))
+                    n_null = x$n_null, n_null_lo = lo(x$n_null, x$n_null_se, 0), n_null_hi = hi(x$n_null, x$n_null_se),
+                    n_active = x$n_active, n_active_lo = lo(x$n_active, x$n_active_se, 0), n_active_hi = hi(x$n_active, x$n_active_se))
+  for(phase in c('decision', 'expansion')){
+    for(group in c('null', 'active')){
+      nm <- paste0('n_', phase, '_', group)
+      se <- x[[paste0(nm, '_se')]]
+      out[[nm]] <- x[[nm]]
+      out[[paste0(nm, '_lo')]] <- lo(x[[nm]], se, 0)
+      out[[paste0(nm, '_hi')]] <- hi(x[[nm]], se)
+    }
+  }
   rownames(out) <- NULL
   return(out)
 }
@@ -432,12 +473,15 @@ table_statistics <- function(recruitment){
 }
 
 table_samplesize <- function(recruitment){
-  # Per basket (cohort): mean sample size and its SE, share stopped for futility (Simon:
-  # after stage 1), share expanded beyond Simon's n1, rejection rate.
+  # Per cohort: primary, expansion and total sample size with SE; actual
+  # post-rejection recruitment; calendar closure and primary decision rates.
   b <- Baskets[Baskets$recruitment == recruitment, ]
   b$model <- model_labels[as.character(b$engine)]
   b <- b[order(b$scenario, match(b$engine, models_in), b$basket), ]
-  return(b[, c('scenario', 'model', 'basket', 'p_true', 'null', 'entry', 'trials', 'n', 'n_se', 'stopped', 'expanded',
+  return(b[, c('scenario', 'model', 'basket', 'p_true', 'null', 'entry', 'trials',
+               'n_decision', 'n_decision_se', 'n_expansion', 'n_expansion_se', 'n', 'n_se',
+               'time_mean', 'time_close_mean', 'stopped', 'expanded', 'expansion_triggered', 'closed_scheduled',
+               'continued_past_stage1',
                'reject', 'reject_se')])
 }
 
@@ -448,6 +492,7 @@ write_tex <- function(tab, file, recruitment){
     ifelse(is.na(m), '--', sprintf(paste0('%.', d, 'f [%.', d, 'f, %.', d, 'f]'), m, l, h))
   }
   rows <- character(0)
+  sample_rows <- character(0)
   for(i in seq_len(nrow(tab))){
     first <- i == 1 || tab$scenario[i] != tab$scenario[i - 1]
     if(first && i > 1){
@@ -456,19 +501,34 @@ write_tex <- function(tab, file, recruitment){
     line <- paste(if(first) as.character(tab$scenario[i]) else '', tab$model[i],
                   cell(tab$typeI_pct[i], tab$typeI_lo[i], tab$typeI_hi[i], 2),
                   cell(tab$typeII_pct[i], tab$typeII_lo[i], tab$typeII_hi[i], 1),
-                  cell(tab$power_pct[i], tab$power_lo[i], tab$power_hi[i], 1),
-                  cell(tab$n_null[i], tab$n_null_lo[i], tab$n_null_hi[i], 1),
-                  cell(tab$n_active[i], tab$n_active_lo[i], tab$n_active_hi[i], 1), sep = ' & ')
+                  cell(tab$power_pct[i], tab$power_lo[i], tab$power_hi[i], 1), sep = ' & ')
     rows <- c(rows, paste0(line, ' \\\\'))
+    for(group in c('null', 'active')){
+      value_cell <- function(prefix){
+        nm <- paste0(prefix, group)
+        cell(tab[[nm]][i], tab[[paste0(nm, '_lo')]][i], tab[[paste0(nm, '_hi')]][i], 1)
+      }
+      sample_line <- paste(if(first && group == 'null') as.character(tab$scenario[i]) else '',
+                           if(group == 'null') tab$model[i] else '', group,
+                           value_cell('n_decision_'), value_cell('n_expansion_'), value_cell('n_'),
+                           sep = ' & ')
+      sample_rows <- c(sample_rows, paste0(sample_line, ' \\\\'))
+    }
   }
   writeLines(c(sprintf('%% %s recruitment, %s design: mean [mean - %g SE, mean + %g SE] over %d trials per cell',
                        recruitment, horizon, z_se, z_se, max(tab$trials)),
                '% Needs \\usepackage{booktabs, longtable}',
-               '\\begin{longtable}{lllllll}', '\\toprule',
+               '\\begingroup\\footnotesize',
+               '\\begin{longtable}{p{2.1cm}p{4.3cm}rrr}', '\\toprule',
                paste('Scenario & Model & Type I error per null cohort (\\%) & Type II error per active cohort (\\%)',
-                     '& Power (\\%) & $n$ per null cohort & $n$ per active cohort \\\\'),
+                     '& Power (\\%) \\\\'),
                '\\midrule', '\\endhead', '\\bottomrule', '\\endfoot',
-               rows, '\\end{longtable}'), file)
+               rows, '\\end{longtable}',
+               '% Sample size: primary decision, post-rejection expansion, total recruitment.',
+               '\\begin{longtable}{p{1.8cm}p{3.4cm}lrrr}', '\\toprule',
+               'Scenario & Model & Cohorts & Primary $n$ & Expansion $n$ & Total $n$ \\\\',
+               '\\midrule', '\\endhead', '\\bottomrule', '\\endfoot',
+               sample_rows, '\\end{longtable}', '\\endgroup'), file)
 }
 
 
@@ -484,8 +544,11 @@ for(r in levels(droplevels(Results$recruitment))){
          limitsize = FALSE)
   ggsave(file.path(folder, 'Figures', paste0('fig_baskets_', r, '.pdf')), figure_baskets(r), width = 11, height = 15)
   ggsave(file.path(folder, 'Figures', paste0('fig_baskets_', r, '.png')), figure_baskets(r), width = 11, height = 15, dpi = 150)
-  ggsave(file.path(folder, 'Figures', paste0('fig_samplesize_', r, '.pdf')), figure_samplesize(r), width = 11, height = 15)
-  ggsave(file.path(folder, 'Figures', paste0('fig_samplesize_', r, '.png')), figure_samplesize(r), width = 11, height = 15, dpi = 150)
+  h_sample <- max(7, 3 * n_scen + 3)
+  ggsave(file.path(folder, 'Figures', paste0('fig_samplesize_', r, '.pdf')), figure_samplesize(r), width = 16, height = h_sample,
+         limitsize = FALSE)
+  ggsave(file.path(folder, 'Figures', paste0('fig_samplesize_', r, '.png')), figure_samplesize(r), width = 16, height = h_sample,
+         dpi = 150, limitsize = FALSE)
   ggsave(file.path(folder, 'Figures', paste0('fig_tradeoff_', r, '.pdf')), figure_tradeoff(r), width = 11, height = 9)
   ggsave(file.path(folder, 'Figures', paste0('fig_tradeoff_', r, '.png')), figure_tradeoff(r), width = 11, height = 9, dpi = 150)
   tab <- table_summary(r)
