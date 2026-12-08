@@ -23,7 +23,7 @@ if(length(commandArgs(trailingOnly = TRUE)) == 0){
 
 if(!length(args) %in% c(4, 5)) stop('Use: simulate.R <fixed|open> <R> <seed> <TRUE|FALSE> [run_id]')
 
-horizon <- args[1]                 # 'fixed': at most n_max per basket; 'open': no maximum
+horizon <- args[1]                 # primary test: 'fixed' at n_max; 'open' censored at n_cap
 R <- as.integer(args[2])           # Monte Carlo repeats (trials per simulation cell)
 startSeed <- as.integer(args[3])   # seed for reproducibility
 use_cluster <- as.logical(args[4]) # parallel computing or not
@@ -56,6 +56,17 @@ library(doParallel)
 # Additional functions in use.
 source('additional_functions.R')
 
+# Validate the entire study before calibration, worker launch, or expensive fits.
+# Includes calendar scopes/windows, compatible comparator quotas and expansion.
+DesignValidation <- validate_simulation_design(Recruitment, Scenario, Models, horizon)
+cat('\n Validated study calendar and sampling plans:', nrow(DesignValidation), 'design rows\n')
+calendar_status <- table(DesignValidation$status)
+cat(' Calendar status:', paste(names(calendar_status), as.integer(calendar_status), sep = '=', collapse = ', '), '\n')
+if(any(DesignValidation$status != 'PASS')){
+  message('Some sampling caps or scheduled closures precede planned analysis quotas. These are valid administrative limits; ',
+          'their counts and affected cohorts are recorded in design_validation.csv.')
+}
+
 folder <- new_run_folder(horizon, R, startSeed, if(length(args) == 5) args[5] else NULL)
 sha <- suppressWarnings(tryCatch(system2('git', c('rev-parse', 'HEAD'), stdout = TRUE, stderr = FALSE),
                                 error = function(e) character()))
@@ -63,7 +74,12 @@ if(length(sha) != 1 || !is.null(attr(sha, 'status'))) sha <- NA_character_
 Run <- list(id = basename(folder), horizon = horizon, R = R, seed = startSeed,
             started_utc = format(Sys.time(), tz = 'UTC', usetz = TRUE), complete = FALSE,
             settings = Settings, thresholds = NULL, git_sha = sha,
+            result_schema = 2L, design_validation = DesignValidation,
+            sample_size_definitions = list(n = 'total recruited', n_decision = 'at primary decision',
+                                           n_expansion = 'recruited after efficacy rejection',
+                                           time = 'primary decision', time_close = 'end of recruitment'),
             source_md5 = tools::md5sum(c('setting.R', 'simulate.R', 'additional_functions.R', 'create_plots.R')))
+write.csv(DesignValidation, file.path(folder, 'design_validation.csv'), row.names = FALSE)
 write_run_info(Run, folder)
 cat('\n Run:', folder, '\n')
 
@@ -85,6 +101,13 @@ if(!is.null(Thresholds)){
   print(Thresholds)
 }
 Run$thresholds <- Thresholds
+
+# Simon's two-stage design of the comparator 'frequentist: Simon two-stage': the same design
+# in every cohort, from p0, p1, alpha and beta (simon_type in setting.R).
+Simon <- simon_design(p0, p1, alpha, beta, type = simon_type)
+cat(sprintf('\n Simon (%s): stop after n1 = %d with <= %d responses; reject with > %d of n = %d (EN(p0) = %.1f)\n',
+            simon_type, Simon$n1, Simon$r1, Simon$r, Simon$n, Simon$EN0))
+Run$simon <- Simon
 write_run_info(Run, folder)
 
 
@@ -121,6 +144,9 @@ genSim <- function(R, recruitment, scenario, model, horizon, startSeed, id, fold
     # E-value method: the borrowing model of this cell (the oracle needs the true rates)
     engine <- make_engine(model, design$layout, p_true)
     Result <- simulate_trials(p_true, design, engine, R, seed = seed_outcome, fit_seed = seed_fit)
+  }else if(model == 'frequentist: Simon two-stage'){
+    # Simon's two-stage design in every cohort (same patients)
+    Result <- simulate_simon(p_true, design, R, Simon, p0, seed = seed_outcome)
   }else{
     # Comparator: one analysis per basket at n_fixed patients (same patients)
     comp <- Comparators[[recruitment]][[model]]
@@ -206,9 +232,13 @@ if(all(file.exists(files))){
   Results <- combine_results(files, names(Scenario), Models)
   save(Results, file = file.path(folder, 'results.Rdata'), compress = 'gzip')
 
-  # Per basket and per platform. Per-basket type I error and FWER are separate columns.
-  baskets <- summarise_baskets(Results)
-  platform <- summarise_platform(Results)
+  # Per basket and per platform: type I error per null basket, type II error and power per
+  # active basket, sample size per cohort; the FWER is kept as a separate column.
+  # Expansion is recruitment after the first efficacy rejection. Keep total,
+  # primary-decision and expansion sample sizes distinct in both summary exports.
+  # The separate continuation diagnostic compares primary N with Simon's n1.
+  baskets <- summarise_baskets(Results, n_stage1 = Simon$n1)
+  platform <- summarise_platform(Results, n_stage1 = Simon$n1)
   write.csv(baskets, file.path(folder, 'baskets.csv'), row.names = FALSE)
   write.csv(platform, file.path(folder, 'platform.csv'), row.names = FALSE)
 

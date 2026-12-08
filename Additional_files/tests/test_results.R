@@ -50,21 +50,28 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
   owd <- setwd(tmp); status <- system2(file.path(R.home("bin"), "Rscript"), c("create_plots.R", "test"), stdout = FALSE, stderr = FALSE); setwd(owd)
   figs <- list.files(file.path(tmp, "Result", "test", "Figures"))
   tabs <- list.files(file.path(tmp, "Result", "test", "Tables"))
-  check("create_plots.R: basket and trade-off figures (.png and .pdf) and the tables (.csv and .tex)",
-        status == 0 && all(c("fig_baskets_balanced.png", "fig_baskets_balanced.pdf", "fig_tradeoff_balanced.png",
-                             "fig_tradeoff_balanced.pdf") %in% figs) &&
-          all(c("table_balanced.csv", "table_balanced.tex") %in% tabs), paste(length(figs), "figures,", length(tabs), "tables"))
+  check("create_plots.R: main, basket, sample-size and trade-off figures (.png and .pdf) and the tables (.csv and .tex)",
+        status == 0 && all(c("fig_main_balanced.png", "fig_main_balanced.pdf", "fig_baskets_balanced.png",
+                             "fig_baskets_balanced.pdf", "fig_samplesize_balanced.png", "fig_samplesize_balanced.pdf",
+                             "fig_tradeoff_balanced.png", "fig_tradeoff_balanced.pdf") %in% figs) &&
+          all(c("table_balanced.csv", "table_balanced.tex", "samplesize_balanced.csv", "statistics_balanced.csv") %in% tabs),
+        paste(length(figs), "figures,", length(tabs), "tables"))
   if (file.exists(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))) {
     tb <- read.csv(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))
     x <- tr[tr$scenario == "mixed" & tr$engine == "power, equal", ]
-    row <- tb[tb$scenario == "mixed" & tb$model == "E-value | Power prior: tumour type + biomarker", ]
+    row <- tb[tb$scenario == "mixed" & tb$model == "E-value | Power prior: cancer type + therapy", ]
     pw <- x$true_rej / x$n_active
     check("table: mean power and its interval (mean +/- 2 SE over the trials)",
           isTRUE(all.equal(row$power_pct, 100 * mean(pw))) &&
             isTRUE(all.equal(row$power_hi, min(100, 100 * (mean(pw) + 2 * sd(pw) / sqrt(length(pw)))))) &&
             row$type == "e-value" &&
-            isTRUE(all.equal(row$N, mean(x$N))))
+            isTRUE(all.equal(row$typeII_pct, 100 - row$power_pct)) &&
+            isTRUE(all.equal(row$n_active, mean(x$N_active / x$n_active))) &&
+            isTRUE(all.equal(row$n_null, mean(x$N_null / x$n_null))))
     check("table: no power for a scenario without active baskets", all(is.na(tb$power_pct[tb$scenario == "null"])))
+    stt <- read.csv(file.path(tmp, "Result", "test", "Tables", "statistics_balanced.csv"))
+    check("main table without FWER; the FWER is kept in statistics_<recruitment>.csv",
+          !any(grepl("FWER", names(tb))) && "FWER" %in% names(stt) && !any(grepl("FWER", readLines(file.path(tmp, "Result", "test", "Tables", "table_balanced.tex")))))
   }
   check("create_plots.R: reading legacy cells does not create or replace a combined result",
         !file.exists(file.path(tmp, "Result", "test", "results.Rdata")))
@@ -79,9 +86,9 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
   owd <- setwd(tmp)
   status <- system2(file.path(R.home("bin"), "Rscript"), c("create_plots.R", "test", "6", "1"), stdout = FALSE, stderr = FALSE)
   setwd(owd)
-  tb <- read.csv(file.path(tmp, "Result", "test", "Tables", "table_balanced.csv"))
+  tb <- read.csv(file.path(tmp, "Result", "test", "Tables", "statistics_balanced.csv"))
   expected_N <- aggregate(N ~ scenario + engine, tr, mean)
-  row <- tb[tb$scenario == "mixed" & tb$model == "E-value | Power prior: tumour type + biomarker", ]
+  row <- tb[tb$scenario == "mixed" & tb$model == "E-value | Power prior: cancer type + therapy", ]
   expected <- expected_N$N[expected_N$scenario == "mixed" & expected_N$engine == "power, equal"]
   check("legacy plot R/seed selectors use matching cells even when a combined result exists",
         status == 0 && isTRUE(all.equal(row$N, expected)))
