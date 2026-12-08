@@ -1,5 +1,9 @@
 ## Expanded observation ranges must not turn representable log weights into NaN.
 local({
+  check_error("Simon rejects a misspelled optimization target instead of silently choosing optimal",
+              simon_design(0.1, 0.3, 0.05, 0.2, type = "minmax"))
+  check_error("Simon rejects reversed hypotheses", simon_design(0.3, 0.1, 0.05, 0.2))
+  check_error("Simon rejects an invalid search horizon", simon_design(0.1, 0.3, 0.05, 0.2, n_limit = 1))
   g <- theta_grid(0.1)
   lay <- grid_layout(1, 1)
   a <- 101; b <- 51

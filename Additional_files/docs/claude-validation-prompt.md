@@ -1,10 +1,12 @@
 # Independent validation prompt for Claude
 
-Copy the prompt below into an independent review session with this repository at the implementation commit. This file prepares the request; it does not send anything to an external service. Replace the commit placeholder with the actual SHA and record the R/package environment used.
+Copy the prompt below into an independent review session with [HenkvdPol/E-BBB-3](https://github.com/HenkvdPol/E-BBB-3), [PR 18](https://github.com/HenkvdPol/E-BBB-3/pull/18), branch `platform/2026-12-07`. This file prepares the request; it does not send anything to an external service. Record the actual checkout SHA and R/package environment used. Compare the implementation with the previously reviewed commit `de5021ec8a74d0950597e50e2f8a1a3c668ab54d`; do not assume that a branch name identifies an immutable revision.
+
+The reviewer should obtain the matching GitHub Actions run and its `r-validation-<checkout SHA>` artifact. The artifact records both the checked-out SHA and the pull-request head SHA, because a pull-request job can test a synthetic merge commit. Read `r-validation-session.txt`, `test_results.csv`, `platform_schedule_checks.csv`, and, when its step ran, `platform_definition_checks.csv`. A missing output means that step did not produce evidence; a historical CSV committed in the repository is not a substitute. The optional slow/full workflow and production simulation have separate execution statuses.
 
 ---
 
-Review E-BBB-3 at **[implementation commit SHA]** as an independent statistical and software reviewer. Focus on the implemented calendar and post-rejection expansion policy, its tests, and whether the short paper describes the code accurately. Do not rely on comments or historical PASS counts as evidence. Do not change the e-value hypotheses or silently choose additional clinical rules. Report concrete bugs with file/function/line anchors, minimal counterexamples, severity, and a clear separation between executed evidence and code inspection.
+Review repository **https://github.com/HenkvdPol/E-BBB-3**, **PR 18**, branch **`platform/2026-12-07`**, as an independent statistical and software reviewer. Record the exact SHA you check out and compare it with prior reviewed head **`de5021ec8a74d0950597e50e2f8a1a3c668ab54d`**. Focus on the implemented calendar and post-rejection expansion policy, its tests, and whether the short paper describes the code accurately. Do not rely on comments or historical PASS counts as evidence. Do not change the e-value hypotheses or silently choose additional clinical rules. Report concrete bugs with file/function/line anchors, minimal counterexamples, severity, and a clear separation between executed evidence and code inspection.
 
 ## Required policy
 
@@ -40,6 +42,8 @@ The guarantee remains per cohort under the conditional null in `Additional_files
 8. Check error/power summaries use original decisions; sample-size summaries distinguish primary, expansion and total; per-trial aggregation handles within-platform dependence. Discuss whether shared stochastic fits add uncertainty across replicates.
 9. Inspect grid normalization, support and log-domain tail handling at extended counts. Distinguish a valid predictable finite mixture from an accurate continuous-posterior approximation. Verify fit accounting includes the initial fit plus required primary looks and excludes unnecessary expansion-only fits.
 10. Verify the paper's operational description against the code. A variable prior or `n > Simon$n1` is not evidence of post-rejection expansion. Coherent Bayes updates can telescope; fixed neighbour counts alone do not ensure telescoping for similarity or repeated approximate fits.
+
+Use the CI reference environment, **R 4.4.2** with **Matrix, foreach, doParallel and ggplot2**, and report every SKIP with its reason; JAGS/rjags are needed only for the optional slow JAGS reference checks, whose execution status must be stated separately.
 
 Run at least:
 

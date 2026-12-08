@@ -5,6 +5,9 @@ Last update: 2026-12-01 (audit: `Additional_files/docs/audit-2026-12-01.md`; ear
 hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twoway-exnex`: new framework code in
 `additional_functions.R`, earlier code in `Additional_files/legacy/`).
 
+Calendar/expansion consistency update: dated power, sample-size and timing measurements below concern their
+historical policies. Current operational rules and verification status are in `platform-definition.md`.
+
 ## Statistical scope
 
 1. **Per-basket error control only.** The framework targets the one-sided type I error `alpha` for each basket
@@ -17,8 +20,9 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
    and deterministic accrual only.
 4. **Predictable prior.** The prior must be a normalized probability measure on `(p0, 1]`, selected using history
    available before the next block and frozen during that block.
-   * `additional_functions.R::check_priors()` checks support and normalization at every analysis, including the assembled
-     initial priors after the batching correction described in `Additional_files/docs/review-2026-11-26.md`.
+   * `additional_functions.R::check_priors()` checks support and normalization when each restricted prior is
+     constructed, including the assembled initial priors after the batching correction described in
+     `Additional_files/docs/review-2026-11-26.md`. Expansion-only looks after all primary decisions require no new prior.
    * `simulate_trials()` (`additional_functions.R`, Part 3) guarantees predictability.
    * `Additional_files/tests/test_simulate.R` checks it directly.
 5. **Two-way model: binary EX/NEX only.**
@@ -56,6 +60,8 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
 
 11. **Open-ended baskets (added 2026-11-26).** No maximum sample size is needed: Proposition 1 holds over an
     unbounded horizon (`Additional_files/docs/open-ended-design.md`).
+    The current simulation nevertheless limits primary testing at `n_cap` and at any scheduled closure;
+    post-rejection expansion has its own additional quota and cannot reverse the first decision.
     * Without a futility rule, a null basket runs forever with probability at least 1 - alpha.
     * The optional e-value futility (framework.tex, Proposition 2) bounds P(futility | p >= p1) by beta. It stops
       every basket with a constant response rate eventually, *if* the priors concentrate around that rate.
@@ -68,7 +74,8 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
 
 12. **Differences from eBBB (added 2026-11-26).** The priors, the fixed-design stopping rule (efficacy or
     `n_max`), the two-way hyperparameters, the 4 x 3 grid and eBBB's four scenarios were adopted from eBBB (T.
-    Jacobs). Some differences remain by design (`Additional_files/docs/ebbb-alignment.md`):
+    Jacobs) in that historical alignment. The current default additionally enables futility, scheduled windows
+    and post-rejection expansion. Some differences remain by design (`Additional_files/docs/ebbb-alignment.md`):
     * calendar-time recruitment with global analyses, against one accrual stream with per-basket analyses;
     * `p0, p1 = 0.10, 0.30` against `0.30, 0.50`;
     * `n_max = 30` against 100;
@@ -77,13 +84,16 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
 
     Results are therefore comparable with eBBB in their ranking of the priors, not number for number.
 
-13. **Platform (added 2026-12-07).** Arms are added at a fixed time (`t_add`), not because of interim results. There
-   are no control arms, no adaptive allocation and no platform-wide error claim. The conjugate `EX/NEX` is a
+13. **Platform.** Group and cohort opening/closing times are prespecified (`Platform$events`, with `t_add` in the
+   default opening schedule). First efficacy rejection can trigger accelerated additional recruitment in that
+   cohort, subject to its closing time. There are no control arms, no patient reassignment between cohorts and
+   no platform-wide error claim. The conjugate `EX/NEX` is a
    simplification of EXNEX; the hierarchical `EXNEX` integrates μ on [-8, 4], which acts as a nearly flat prior
    there (`docs/method-computation-2026-12-07.md`).
-14. **Fixed-design power against Simon (added 2026-12-07).** With n_max = 30 the e-value has 64.7% power at p1
-   (no borrowing, futility), against 80.5% for Simon's optimal design, but uses fewer patients in active cohorts
-   (17.3 against 26.2). Without a maximum it has 87.4%.
+14. **Historical fixed-design power against Simon (2026-12-07).** Before scheduled closures and expansion, with n_max = 30 the e-value had 64.7% power at p1
+   (no borrowing, futility), against 80.5% for Simon's optimal design, but used fewer patients in active cohorts
+   (17.3 against 26.2). Without a maximum it had 87.4%. These are primary-decision counts and earlier-policy
+   operating characteristics; they do not include expansion or establish performance under the current calendar.
 
 ## Software limitations
 
@@ -97,9 +107,10 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
    2026-11-27). The 220-cell runs with comparators (R = 1000, both horizons) hung on the cluster. That was fixed
    on 2026-12-01 (fork + OpenMP BLAS, PR #16), and these runs still have to be repeated. New full runs need the
    researcher's approval.
-4. **Run time of the two-way engine.** Update 2026-12-07: with an analysis every time unit, the fixed study at
+4. **Run time of the two-way engine.** Historical estimate, 2026-12-07, before calendar/expansion changes: with an analysis every time unit, the fixed study at
    R = 2000 is estimated at about 40 CPU hours (two-way 33 h; `validation/timing_platform.R`), about 6 h on 8 cores;
    the open-ended design at about 51 CPU hours, 7.3 h on 8 cores.
+   The current policy needs new timing measurements; expansion-only looks after all primary decisions do not refit.
    Earlier notes:
    * About 0.035 s per data state (2 cores, reference BLAS), against 0.007 s for one-way EXNEX.
    * Each call also has a fixed cost of about 1 s.
@@ -123,12 +134,15 @@ hyperparameters and grid aligned with eBBB; branch `feature/lean-framework-twowa
    * Paired comparisons still need paired Monte Carlo standard errors.
 8. **Posterior summaries.** Empirical 90% interval coverage at stopping is a diagnostic, not a frequentist
    guarantee. Platform `mean_abs_error` is mean absolute estimation error; per-basket `post_bias` is signed bias.
+   Current posterior summaries describe the primary decision even when total recruitment includes expansion.
    The proposed dedicated false-borrowing measure is not implemented.
-9. **Later extras not yet on the new code.** Design-optimal comparators, flexible inclusion (acceleration and
-   extension) and Simon designs are only in `Additional_files/legacy/`. The frequentist and Bayesian comparators
-   (binomial test, Bayesian no borrowing, Bayesian EXNEX) have been in the new code since PR #13.
+9. **Legacy-only extras.** Design-optimal comparators remain in `Additional_files/legacy/`. Simon's two-stage
+   design, scheduled cohort/group windows and accelerated post-rejection expansion are implemented in
+   `additional_functions.R`; the legacy arbitrary-entry refit option remains disabled as described above.
+   The binomial, Bayesian no-borrowing and Bayesian EXNEX comparators have been in the new code since PR #13.
 10. **Bayesian EXNEX comparator outside the global null.** Its threshold is calibrated in the global null only. A
-    null basket among 11 baskets at p1 is rejected about 18% of the time (audit 2026-12-01, section G).
+    null basket among 11 baskets at p1 was rejected about 18% of the time under the audited historical policy
+    (audit 2026-12-01, section G); that value is not a measurement of the current calendar policy.
 
 ## Immediate safeguards
 

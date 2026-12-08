@@ -33,7 +33,7 @@ n_cap <- 150
 
 # Time between two interim analyses, in time units. The final simulation uses one time unit:
 # an analysis at t = 1, 2, 3, ... One time unit = one new patient per cohort at rate 1, so at
-# rate 1 every cohort is analysed after every patient. All times (recruitment rates, opening
+# rate 1 every still-undecided cohort is analysed after every patient. All times (recruitment rates, opening
 # times, t_add) are in the same time unit.
 look_every <- 1
 
@@ -95,8 +95,10 @@ simon_type <- 'optimal'
 #
 # A. E-value methods (framework.tex): sequential; a basket is rejected when its e-value
 #    reaches 1/alpha, so the type I error per basket is at most alpha in EVERY scenario.
-#    They only differ in the prior the e-value bets with, fitted at every analysis to the
-#    data so far and restricted to p > p0:
+#    They only differ in the prior the e-value bets with, fitted initially and at scheduled
+#    looks that need a future primary-test prior or a newly decided cohort's summaries.
+#    Bets use the data so far and are restricted to p > p0. Expansion-only looks after
+#    every primary decision do not require another fit:
 #   'no borrowing'   Beta(a0, b0) updated with the basket's own data only.
 #   'power, equal'   power prior: own data + the data of the baskets with the same tumour
 #                    type (weight 0.5) and the same biomarker group (weight 0.5).
@@ -111,7 +113,7 @@ simon_type <- 'optimal'
 #   'similarity'     own data + the data of every other basket, weighted by how similar its
 #                    response rate looks: (1 - Jensen-Shannon divergence)^epsilon, 0 below tau.
 #   'two-way EX/NEX' hierarchical model: logit p = mu + tumour effect + biomarker effect +
-#                    noise (EX), or a separate basket (NEX); fitted by MCMC at every analysis.
+#                    noise (EX), or a separate basket (NEX); MCMC at the required fits above.
 #   'oracle'         bets on the true response rate (p1 for a null basket): a
 #                    truth-informed benchmark, not a finite-sample power upper bound.
 #   The first four, 'similarity' and the oracle are the priors of eBBB (LR_evalue_multiple);

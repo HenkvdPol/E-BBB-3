@@ -1769,6 +1769,14 @@ simon_design <- function(p0, p1, alpha, beta, type = "optimal", n_limit = 60){
   # n_limit = largest total sample size that is searched (all n = 2, ..., n_limit)
   # Returns a list: n1, r1, n, r, typeI, power, EN0, PET0 (early termination under p0).
   # Checked against Simon's (1989) table: Additional_files/validation/simon_checks.R.
+  if(length(type) != 1L || is.na(type) || !type %in% c("optimal", "minimax")) stop("Simon type must be 'optimal' or 'minimax'")
+  pars <- c(p0, p1, alpha, beta)
+  if(length(pars) != 4L || any(!is.finite(pars) | pars <= 0 | pars >= 1) || p0 >= p1){
+    stop("Simon needs 0 < p0 < p1 < 1 and alpha, beta in (0,1)")
+  }
+  if(length(n_limit) != 1L || !is.finite(n_limit) || n_limit < 2 || n_limit != floor(n_limit)){
+    stop("Simon n_limit must be an integer of at least two")
+  }
   best <- NULL
   for(n in 2:n_limit){
     cand <- simon_candidates(n, p0, p1, alpha)

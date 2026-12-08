@@ -9,6 +9,7 @@
 \hypersetup{pdftitle={E-BBB-3: Platform simulation with scheduled cohorts and expansion}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
 \setlist{nosep,leftmargin=1.35em}
 \pagestyle{fancy}
 \fancyhf{}
@@ -120,7 +121,7 @@ The implemented prior is a normalized finite mixture. Its likelihood-ratio sum d
 
 Independent checks enumerate literal arrival times for all four calendar scopes; retain rejection under adverse expansion outcomes; verify the new expansion clock, exact quota and scheduled override; continue expansion after all primary decisions; test first-block and expansion-donor predictability; and compare common patient prefixes across methods. The standalone schedule check exercises the active calendar with each method and both recruitment designs, with a stated fixed Bayesian EXNEX threshold for operational sanity. It is not a production or calibration study.
 
-\textbf{Execution status.} New calendar/expansion checks require an observed R-enabled run. No new pass count is asserted here. Historical validation CSVs and timings describe their original policy unless regenerated. In the saved JAGS replay, terminal efficacy labels agreed in 24/24 EXNEX and 23/24 two-way cohorts, while first efficacy/futility actions and times agreed in 22/24 and 21/24. Production-stopped histories cannot establish complete counterfactual JAGS policies; the operational update does not resolve that reference comparison.
+\textbf{Observed validation.} GitHub Actions \href{https://github.com/HenkvdPol/E-BBB-3/actions/runs/48035923431}{run 48035923431} (R 4.4.2, commit \texttt{8530663}) recorded 342 PASS, 0 FAIL, 1 SKIP in the unit suite and 248 PASS, 0 FAIL, 0 SKIP, 27 INFO in calendar integration. Legacy-engine and fork-safety checks passed. The skip is an optional slow JAGS comparison. Historical CSVs and timings retain their original scope. In the saved JAGS replay, terminal efficacy labels agreed in 24/24 EXNEX and 23/24 two-way cohorts, while first efficacy/futility actions and times agreed in 22/24 and 21/24. Production-stopped histories cannot establish complete counterfactual JAGS policies; this update does not resolve that comparison.
 
 \textbf{Reproduction.} From the repository root, run the base-R test harness and the standalone schedule script:
 \begin{verbatim}
@@ -128,5 +129,8 @@ Rscript Additional_files/tests/run_tests.R
 Rscript Additional_files/validation/platform_schedule_checks.R
 Rscript Additional_files/validation/platform_definition_checks.R --quick
 \end{verbatim}
-The implementation and full policy explanation are in \texttt{additional\_functions.R}, \texttt{setting.R}, and \texttt{Additional\_files/docs/platform-definition.md}. A separate independent-review prompt is supplied in \texttt{Additional\_files/docs/claude-validation-prompt.md}. Data-dependent additions, new model levels, reopening, response delays, resource-constrained allocation and platform multiplicity remain separately specified extensions.
+{\small\raggedright
+\textbf{Files.} \path{additional_functions.R}, \path{setting.R};
+policy: \path{Additional_files/docs/platform-definition.md};
+independent review: \path{Additional_files/docs/claude-validation-prompt.md}.\par}
 \end{document}

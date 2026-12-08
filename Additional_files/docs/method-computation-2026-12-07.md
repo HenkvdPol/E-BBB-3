@@ -21,11 +21,11 @@ leaves out D and E; `--skip-A` reuses the saved section A). Results in `Addition
      differed by up to 0.39 (one active cohort among three null ones) and 0.47 (early data) (section B).
 2. **The hierarchical model is now in the study as the new e-value method `EXNEX`.** It is Neuenschwander's one-way
    EXNEX, fitted separately per therapy (a basket trial in the platform), with the hyperparameters of `bayes_exnex`.
-   * It is refitted at every analysis by numerical integration over a (μ, τ) grid instead of MCMC.
+   * In the historical refit schedule studied below, it was refitted at every analysis by numerical integration over a (μ, τ) grid instead of MCMC. The expanded policy's conditional fitting schedule is described in item 4.
    * Quadrature approximates the posterior of the implemented, truncated model without Monte Carlo sampling error; finite grids still introduce approximation error. A JAGS comparison targets the same model only when its truncations and priors are matched (section C).
    * With a new JAGS fit at every analysis on the saved histories, median |Δ log factor| was 0.003 per block and the largest terminal |Δ log E| was 0.09. Terminal efficacy labels agreed in 24 of 24 cohorts; first efficacy/futility actions **and their times** agreed in 22 of 24 (section E).
-3. **The two-way EX/NEX does run MCMC at every analysis**, for every distinct platform data state of every trial
-   (section A). It is fast because the sampler is vectorised and Rao–Blackwellised:
+3. **The historical two-way EX/NEX refit schedule ran MCMC at every analysis**, for every distinct platform data state of every trial
+   (section A). The expanded policy's conditional fitting schedule is described in item 4. The sampler is vectorised and Rao–Blackwellised:
    * all data states and chains of an analysis are sampled together (150 states per batch) in one loop of
      2 × (500 + 1000) iterations;
    * the cohort-level θ and the EX indicator are summed out on the grid.
@@ -41,7 +41,7 @@ leaves out D and E; `--skip-A` reuses the saved section A). Results in `Addition
 
 ## Every method: model, computation, refit and check
 
-| Method | Model | Computation | Refit at every analysis | MCMC | Checked against |
+| Method | Model | Computation | Historical refit schedule | MCMC | Checked against |
 |---|---|---|---|---|---|
 | E-value \| no borrowing | Beta(1, 1) and own data | closed form (Beta on the grid) | yes | no (not needed) | closed forms (`test_ebbb.R`, audit A) |
 | E-value \| power, equal / power, column | Beta with the neighbours' data at fixed weights | closed form | yes | no | closed forms |

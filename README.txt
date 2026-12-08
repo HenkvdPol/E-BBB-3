@@ -2,9 +2,11 @@ E-BBB-3: anytime-valid e-values with Bayesian borrowing for basket trials
 =========================================================================
 
 The method is described in Additional_files/framework.pdf (the lead document) and
-summarised in setup.pdf. For the eight e-value methods, at each analysis a
-Bayesian borrowing model is fitted to all baskets, its posterior is restricted to
-(p0, 1] and frozen as the prior of the next block of patients. The type I error is at
+summarised in setup.pdf (source: Additional_files/setup.tex). For the eight e-value
+methods, the borrowing engine supplies priors initially and at each analysis that needs
+an undecided cohort's next prior or a newly decided cohort's summary. Priors are
+restricted to (p0, 1], normalized, and frozen before the next block of patients.
+Expansion-only looks after all primary decisions need no further fit. The type I error is at
 most alpha per basket, whether or not the borrowing model is right, at any time, and
 also without a maximum sample size. This assumes the conditional Bernoulli null
 described in the framework. Four comparators use separate decision rules.
@@ -36,7 +38,9 @@ at twice the cohort's original recruitment rate, subject to scheduled closure. O
 expansion outcomes can inform later borrowing (Platform$expansion$borrow = TRUE); setting
 borrow = FALSE freezes that cohort's borrowing contribution at the primary decision.
 Neither expansion nor a later calendar closure reverses an earlier rejection.
-Checks: Additional_files/validation/platform_definition_checks.R.
+Checks: Additional_files/tests/test_calendar_platform.R and
+Additional_files/validation/platform_schedule_checks.R; the definition-level checks are in
+Additional_files/validation/platform_definition_checks.R.
 
 
 Files
@@ -75,10 +79,11 @@ additional_functions.R  All functions used by simulate.R and create_plots.R:
                           Part 1  the e-value (priors on (p0, 1], block factor, futility);
                           Part 2  borrowing models: the priors of eBBB (no borrowing,
                                   power, EX/NEX, similarity, oracle) and the two-way
-                                  EX/NEX; the earlier one-way EXNEX as an option;
+                                  EX/NEX, plus the hierarchical one-way EXNEX per therapy;
                           Part 3  the simulation of a trial in calendar time;
                           Part 4  combining the cells and summaries.
-setup.pdf               Three-page set-up; its storage instructions need a later refresh.
+setup.pdf               Three-page current platform specification: calendar, expansion,
+                        primary inference, comparators and validation scope.
 Additional_files/       Everything else:
   framework.tex/.pdf      the method and its proofs (lead document);
   setup.tex               source of setup.pdf;
@@ -203,7 +208,7 @@ Methods (Models in setting.R; delete a line to leave a method out):
      the hierarchical EXNEX per therapy, similarity, two-way EX/NEX, oracle). Type I error
      per basket <= alpha in every scenario. The oracle is a truth-informed benchmark, not an
      upper bound on finite-sample power. How each is computed (closed form, quadrature or
-     MCMC at every analysis): Additional_files/docs/method-computation-2026-12-07.md.
+     MCMC at required primary analyses): Additional_files/docs/method-computation-2026-12-07.md.
   B. four comparators, NOT e-values:
      'frequentist: binomial test' (exact one-sided binomial test at alpha, n_fixed = 30),
      'frequentist: Simon two-stage' (Simon's optimal design, 1/10 then 5/29, the same in
@@ -232,6 +237,8 @@ Rscript Additional_files/validation/twoway_validation.R        two-way engine vs
 Rscript Additional_files/validation/twoway_ebbb_hyper.R        two-way, eBBB hyperparameters, vs JAGS
 Rscript Additional_files/validation/timing_pilot.R             run time of the study (20 trials per cell)
 Rscript Additional_files/validation/method_computation_checks.R  how every method is computed; vs JAGS (25 min)
+Rscript Additional_files/validation/platform_schedule_checks.R   all four schedules and expansion, all methods
+Rscript Additional_files/validation/platform_definition_checks.R --quick  definition/exact checks without two-way MCMC
 Rscript Additional_files/validation/platform_definition_checks.R the platform definition, part by part (20 min)
 
 Packages: Matrix, foreach, doParallel, ggplot2; rjags (with JAGS) only for the JAGS reference.
@@ -251,9 +258,14 @@ Results and validation so far
 - In an open-ended run, report the fraction still open at n_cap. Sample sizes are capped;
   the futility guarantee P(futility | p >= p1) <= beta alone does not imply power of at
   least 1 - beta by n_cap when some baskets remain open.
-- The two-way EXNEX posterior agrees with deterministic quadrature and JAGS within Monte
-  Carlo error (Additional_files/docs/two-way-validation.md).
+- Selected two-way posterior states have been compared with quadrature and JAGS
+  (Additional_files/docs/two-way-validation.md). Historical replay agreement in terminal
+  efficacy labels was 23/24; first efficacy/futility action and time agreement was 21/24.
+  This does not establish complete policy equivalence; see the corrected scope in
+  Additional_files/docs/method-computation-2026-12-07.md.
 - Open points: Additional_files/docs/known-limitations.md.
 - The earlier open-ended results and their limitations are recorded in
-  Additional_files/PROJECT_HISTORY.md. setup.pdf and the presentation need a later refresh
-  for the isolated-run layout and the corrected interpretation of the comparators.
+  Additional_files/PROJECT_HISTORY.md. The current policy is described in setup.pdf,
+  its source Additional_files/setup.tex, and Additional_files/docs/platform-definition.md.
+  The presentation remains historical. An independent review prompt is available at
+  Additional_files/docs/claude-validation-prompt.md.
