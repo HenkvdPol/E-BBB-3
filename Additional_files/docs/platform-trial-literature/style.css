@@ -17,3 +17,10 @@ blockquote p { margin: 0; }
 .refs ul { padding-left: 14pt; margin: 2pt 0 5pt 0; } .refs li { margin-bottom: 1.5pt; }
 .refs h2 { margin-top: 0; }
 code { font-size: 9pt; }
+.appendix { break-before: page; page-break-before: always; font-size: 10pt; line-height: 1.2; }
+.appendix h2 { margin-top: 0; } .appendix h3 { font-family: "Liberation Sans", sans-serif; font-size: 11pt; margin: 8pt 0 2pt 0; }
+.appendix h2:first-child { margin-top: 0; }
+
+.refs { break-before: auto; page-break-before: auto; }
+.refs h2 { margin-top: 10pt; }
+h2, h3 { break-after: avoid; page-break-after: avoid; }

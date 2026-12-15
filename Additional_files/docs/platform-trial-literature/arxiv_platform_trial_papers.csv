@@ -1,0 +1,44 @@
+id,year,primary,title,doi,journal_ref
+2612.01872v1,2026,stat.AP,Short-term endpoints in adaptive platform trial designs: Where do we stand?,,
+2611.36790v1,2026,stat.ME,Bayesian Hierarchical Adaptive Random Partition (BHARP) Model for Factorial Adaptive Platform Trials,,
+2611.06530v1,2026,stat.ME,Online Control of the Family-wise Error Rate (FWER) for Multi-stage Platform Trials,,
+2609.39742v1,2026,stat.ME,Estimands and estimation in trials with time trends,,
+2609.08560v1,2026,stat.ME,Evaluating Efficiency of Platform Trials Under Delayed Outcomes Using Treatment Throughput,,
+2608.20505v1,2026,stat.ME,Counterfactual Optimization of Policy Interventions: Lexical Ordering and Leapfrogging,,
+2605.20615v3,2026,stat.ME,Evaluating causal indirect effects when mediators are left-censored by assay limit of quantification,,
+2605.14222v1,2026,stat.ME,Robust and Data-Adaptive Integration of Nonconcurrent Data in Platform Trials via Gaussian Processes,,
+2604.25252v1,2026,stat.ME,Bayesian integration G-formula for platform SMART designs allowing for adding new treatments,,
+2603.10989v2,2026,stat.ME,Causal Survival Analysis in Platform Trials with Non-Concurrent Controls,,
+2602.06379v1,2026,stat.ME,E-values for Adaptive Clinical Trials: Anytime-Valid Monitoring in Practice,,
+2601.14701v1,2026,stat.AP,Regulatory Expectations for Bayesian Methods in Drug and Biologic Clinical Trials: A Practical Perspective on FDA's 2026 Draft Guidance,,
+2509.08795v2,2025,stat.ME,On the inclusion of non-concurrent controls in platform trials with an interim analysis,10.1002/sim.70585,Statistics in Medicine (2026)
+2507.12647v1,2025,stat.ME,An Efficient Approach to Design Bayesian Platform Trials,,
+2507.09358v1,2025,stat.ME,An Integrated and Coherent Framework for Point Estimation and Hypothesis Testing with Concurrent Controls in Platform Trials,,
+2506.03086v1,2025,stat.ME,Synergy-Informed Design of Platform Trials for Combination Therapies,,
+2505.16047v2,2025,stat.ME,Bayesian adaptive randomization in the I-SPY2 sequential multiple assignment randomized trial,,
+2505.06939v2,2025,stat.ME,Semiparametric Weighted Spline Regression (SWSR) in Confirmatory Clinical Trials with Time-Varying Placebo Effects,,
+2407.13546v1,2024,stat.ME,Treatment-control comparisons in platform trials including non-concurrent controls,10.1080/19466315.2025.2496316,Statistics in Biopharmaceutical Research (2025)
+2404.19118v3,2024,stat.ME,Identification and estimation of causal effects using non-concurrent controls in platform trials,,
+2403.14348v2,2024,stat.ME,Statistical modeling to adjust for time trends in adaptive platform trials utilizing non-concurrent controls,10.1002/bimj.70059,Biometrical Journal (2025)
+2402.19296v1,2024,cs.CV,An AI based Digital Score of Tumour-Immune Microenvironment Predicts Benefit to Maintenance Immunotherapy in Advanced Oesophagogastric Adenocarcinoma,,
+2311.17467v1,2023,stat.ME,Design of platform trials with a change in the control treatment arm,,
+2310.02080v1,2023,stat.AP,Design Considerations for a Phase II platform trial in Major Depressive Disorder,,
+2308.12798v1,2023,stat.ME,A preplanned multi-stage platform trial for discovering multiple superior treatments with control of FWER and power,,
+2307.05050v2,2023,stat.AP,Considerations for Master Protocols Using External Controls,,
+2304.03035v1,2023,stat.ME,Optimal allocation strategies in platform trials,10.1177/09622802241239008,"Statistical Methods in Medical Research, 2024"
+2302.12728v5,2023,stat.ME,Principles of Conditionality and Layering of Error Rates with Application to Platform Trials,,
+2302.12634v2,2023,stat.ME,NCC: An R-package for analysis and simulation of platform trials with non-concurrent controls,10.1016/j.softx.2023.101437,SoftwareX (2023)
+2302.04713v1,2023,stat.ME,Platform Trials: the Impact of common Controls on Type One Error and Power,,
+2301.11711v3,2023,stat.ME,ADDIS-Graphs for online error control with application to platform trials,,
+2211.09547v1,2022,stat.ME,On the use of non-concurrent controls in platform trials: A scoping review,10.1186/s13063-023-07398-7,Trials 2023
+2210.06228v2,2022,stat.AP,"Designing an exploratory phase 2b platform trial in NASH with correlated, co-primary binary endpoints",10.1371/journal.pone.0281674,
+2202.03838v1,2022,stat.ME,Online error control for platform trials,,
+2202.02182v1,2022,stat.AP,CohortPlat: Simulation of cohort platform trials investigating combination therapies,,
+2112.10967v2,2021,stat.ME,Improved Efficiency for Cross-Arm Comparisons via Platform Designs,,
+2112.10619v1,2021,stat.ME,Online control of the False Discovery Rate in group-sequential platform trials,,
+2112.06574v3,2021,stat.ME,On model-based time trend adjustments in platform trials with non-concurrent controls,10.1186/s12874-022-01683-w,BMC Medical Research Methodology (2022)
+2112.06195v1,2021,stat.ME,A multi-arm multi-stage platform design that allows pre-planned addition of arms while still controlling the family-wise error,,
+2103.09547v2,2021,stat.AP,"Decision rules for identifying combination therapies in open-entry, randomized controlled platform trials",10.1002/pst.2194,
+2008.10992v1,2020,q-bio.OT,Data monitoring committees for clinical trials evaluating treatments of COVID-19,,
+2007.04951v2,2020,stat.AP,Adding experimental treatment arms to Multi-Arm Multi-Stage platform trials in progress,,
+1902.05336v1,2019,stat.ME,Adding new experimental arms to randomised clinical trials: impact on error rates,,
