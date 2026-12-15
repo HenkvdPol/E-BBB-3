@@ -62,9 +62,18 @@ Link the previous paragraph (methodological benefits of using e-variables) to ge
 
 \section{Setup}\label{sec:setup}
 
+\begin{definition}[Platform trial]\label{def:platform}
+Basket trials evaluate a single targeted therapy across multiple cancer types that share the same molecular alteration, whereas umbrella trials test different targeted therapies within a single cancer type by assigning patients to treatment arms based on distinct molecular subtypes.
+Platform trials extend these concepts through an adaptive framework that can simultaneously evaluate multiple therapies administered on different biomarkers and dynamically add, modify, or discontinue treatment arms as evidence emerges, and typically also introduces a statistical model that allows expanding cohorts with response whereas cohorts without effect can be closed early.
+\end{definition}
+
 We consider baskets arranged in a two-way grid with row levels $j = 1,\dots,J$ and column levels $l = 1,\dots,L$.
-In our application, the rows are tumour types and the columns are biomarker groups \textcolor{orange}{True?}
-A basket is $c = (j,l) \in \C \subseteq [J]\times[L]$.
+In our application, the rows are cancer (tumour) types and the columns are biomarker groups, and every biomarker group $l$ is treated with its own matched targeted therapy.
+A column is then a basket trial and a row an umbrella trial in the sense of Definition~\ref{def:platform}.
+A basket (cohort) is $c = (j,l) \in \C \subseteq [J]\times[L]$.
+Cohorts may open at different times, for example when a new therapy is added to the platform, and may be closed at any analysis.
+We keep one hypothesis test per basket (Equation~\ref{eq:hypotheses}).
+
 We consider the sequence of patients $i = 1, 2, \dots$ ordered by the time at which their outcome is observed.
 The $i$-th patient belongs to basket $c_i \in \C$ and has outcome $Y_i \in \{0,1\}$, where $Y_i = 1$ denotes a response.
 
@@ -182,9 +191,10 @@ meaningful for the sequence actually analysed.
 Proposition~\ref{prop:validity} bounds the probability that $E_c$ reaches $1/\alpha$ at \emph{any} analysis of an unbounded sequence of patients.
 A basket therefore needs no maximum sample size: it may continue until $H_{0,c}$ is rejected, or forever.
 A planned maximum, a budget or a calendar end of the platform is optional stopping and does not affect the guarantee.
-Without borrowing, or when borrowing from baskets whose data no longer change, the product of the block factors telescopes to the mixture likelihood ratio
+When the successive restricted priors are coherent Bayesian updates of one fixed initial prior using only the cohort's new observations (with any external information held fixed), the product of the block factors telescopes to the mixture likelihood ratio
 $\int (p/p_0)^{y}\{(1-p)/(1-p_0)\}^{n-y}\,\pi_{c,0}(\mathrm dp)$ after $n$ patients with $y$ responses, where $\pi_{c,0}$ is the first restricted prior.
-If $p_c>p_0$ is constant and $\pi_{c,0}$ has positive density near $p_c$, its logarithm grows like $n\,\mathrm{KL}(p_c\,\|\,p_0)$, so $H_{0,c}$ is rejected after finitely many patients with probability one: a test of power one.
+This includes the conjugate no-borrowing update, but does not follow merely because neighbouring cohorts stop recruiting: similarity weights may still change with the cohort's own data, and repeated approximate fits need not be coherent updates of one prior.
+In the coherent case, if $p_c>p_0$ is constant and $\pi_{c,0}$ has positive density near $p_c$, its logarithm grows like $n\,\mathrm{KL}(p_c\,\|\,p_0)$, so $H_{0,c}$ is rejected after finitely many patients with probability one: a test of power one.
 Under $H_{0,c}$, however, the basket continues forever with probability at least $1-\alpha$.
 An open-ended design therefore needs a futility rule.
 \end{remark}
@@ -207,12 +217,25 @@ is decreasing in $q_i$ and equals $1$ at $q_i=p_1$, so it is at most $1$ under $
 \end{proof}
 
 \begin{remark}[Open-ended design]\label{rem:open-design}
-Stop basket $c$ at the first analysis with $E_c \ge 1/\alpha$ (reject $H_{0,c}$) or $E^{f}_c \ge 1/\beta$ (futility), without a maximum sample size.
+Conclude the primary test of basket $c$ at the first analysis with $E_c \ge 1/\alpha$ (reject $H_{0,c}$) or $E^{f}_c \ge 1/\beta$ (futility), without a maximum sample size.
 Each rule is optional stopping for the other process, so $P(\text{reject } H_{0,c}) \le \alpha$ under $H_{0,c}$ and $P(\text{futility}) \le \beta$ under $H_{1,c}$ hold for the combined design, whether or not the borrowing model is correct.
 Since $p_0<p_1$, every response rate lies above $p_0$ or below $p_1$.
-If $p_c$ is constant and the priors concentrate around it, at least one of the two processes therefore grows, and the basket stops after finitely many patients with probability one.
+If $p_c$ is constant and the priors concentrate around it sufficiently to give positive long-run log-growth to the appropriate process, the primary test concludes after finitely many patients with probability one.
 In that case $P(\text{reject } H_{0,c}) \ge 1-\beta$ whenever $p_c \ge p_1$: a power guarantee without a maximum sample size.
 Response rates between $p_0$ and $p_1$ may end in either decision.
+\end{remark}
+
+\begin{remark}[Adding, expanding and closing cohorts]\label{rem:platform}
+The guarantees of Propositions~\ref{prop:validity} and~\ref{prop:futility} hold for every cohort of a platform in the sense of Definition~\ref{def:platform}.
+A cohort that opens later has no factor before its first patient. In the simulation its first factor uses the normalized prior frozen at the preceding scheduled analysis (or the initial prior if no analysis has yet occurred), before any outcome in that first block is seen. The roster of cancer types and therapies is declared in advance.
+
+The original hypothesis decision and recruitment closure are separate. At the first efficacy rejection ($E_c \ge 1/\alpha$), the original decision, both e-processes and its decision-time summaries are frozen. An enabled expansion phase then recruits up to a specified additional quota at a specified multiple of the baseline rate. Its recruitment clock starts at the efficacy analysis, without retrospective accrual. Futility ($E^{f}_c \ge 1/\beta$) and the testing cap conclude an undecided test; the original futility process is not reused to reverse an efficacy rejection or to stop the expansion phase.
+
+Calendar events can open or close an entire therapy column or one cohort. The latest applicable opening constraint and earliest applicable closing constraint determine its recruitment window. An arrival exactly at closure is included; later arrivals are excluded, and the accrued data are analysed at the next scheduled look. A scheduled closure overrides expansion and is recorded separately from futility. Reopening the same cohort is not implemented.
+
+Observed expansion outcomes can inform other undecided cohorts' later priors when the borrowing option is enabled. Every factor still uses a prior frozen before its own block; with expansion borrowing disabled, the rejected cohort's donor counts remain fixed at its primary decision. Under the conditional hypotheses and these predictability conditions, the per-cohort error guarantees remain unchanged. Other cohorts' power and error probabilities within the bounds, and recruitment totals, can change.
+
+The active example in \texttt{setting.R} opens therapy~3 at time~20 and its cancer-type-2 cohort at time~25, closes therapy~2 at time~60 and cohort $(4,1)$ at time~40, and analyses every time unit. Expansion is enabled there with at most 20 additional patients at twice the baseline rate; these are configurable simulation choices. Direct design objects default to expansion disabled. Primary-decision sample size, additional expansion sample size and final recruitment sample size are reported separately.
 \end{remark}
 
 \begin{remark}[Computational approximation]

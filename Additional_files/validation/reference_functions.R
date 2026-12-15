@@ -258,3 +258,121 @@ oneway_equivalent_hyper <- function(prior, mu_step = 0.1, tau_digits = 2){
   h$logprior <- rep(lmu, length(pt)) + rep(log(as.vector(pt)), each = length(mu))
   return(h)
 }
+
+################################################################################
+# One-way EXNEX (Neuenschwander et al. 2016) in JAGS, one model per group of baskets
+################################################################################
+oneway_jags <- function(y, n, group, exnex, p0, grid, truncate = TRUE, n_iter = 10000, n_burn = 2000,
+                        n_chains = 2, seed = 1){
+  # y, n = responses and patients per basket; group = group of every basket (e.g. the
+  #   therapy, layout$col): a separate EXNEX model per group, as engine_by_group
+  # exnex = list(p_ex, mu_sd, tau_scale, nex_p) as bayes_exnex in setting.R
+  # truncate = TRUE: mu and tau on the ranges of oneway_hyper() (mu in [-8.075, 4.075],
+  #   tau in [0, 4]), as the production quadrature; FALSE: the untruncated priors
+  # EX: theta_k ~ N(mu_g, tau_g^2), mu_g ~ N(logit p0, mu_sd^2), tau_g ~ HN(tau_scale);
+  # NEX: theta_k ~ N(logit nex_p, 1/nex_p + 1/(1 - nex_p)); P(EX) = p_ex. theta is
+  # truncated to the theta grid in both cases (as the grid engine).
+  if(!requireNamespace("rjags", quietly = TRUE)){
+    stop("rjags is not installed")
+  }
+  mu_t <- if(truncate) "T(-8.075, 4.075)" else ""
+  tau_t <- if(truncate) "T(0, 4)" else "T(0, )"
+  model <- paste(
+    "model {",
+    "  for (g in 1:G) {",
+    sprintf("    mu[g] ~ dnorm(m0, 1 / s0^2) %s", mu_t),
+    sprintf("    tau[g] ~ dnorm(0, 1 / ts^2) %s", tau_t),
+    "  }",
+    "  for (k in 1:K) {",
+    "    d[k] ~ dbern(w)",
+    "    mk[k] <- d[k] * mu[grp[k]] + (1 - d[k]) * mN",
+    "    pk[k] <- d[k] / tau[grp[k]]^2 + (1 - d[k]) / vN",
+    "    theta[k] ~ dnorm(mk[k], pk[k]) T(tlo, thi)",
+    "    y[k] ~ dbin(ilogit(theta[k]), n[k])",
+    "  }",
+    "}", sep = "\n")
+  grp <- match(group, unique(group))
+  data <- list(y = y, n = n, grp = grp, G = max(grp), K = length(y), m0 = qlogis(p0), s0 = exnex$mu_sd,
+               ts = exnex$tau_scale, w = exnex$p_ex, mN = qlogis(exnex$nex_p),
+               vN = 1 / exnex$nex_p + 1 / (1 - exnex$nex_p),
+               tlo = grid$lower[1], thi = grid$upper[length(grid$upper)])
+  inits <- lapply(seq_len(n_chains), function(i){
+    list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = seed + i)
+  })
+  jm <- rjags::jags.model(textConnection(model), data, inits, n.chains = n_chains, quiet = TRUE)
+  update(jm, n_burn, progress.bar = "none")
+  sm <- rjags::coda.samples(jm, c("theta", "d"), n_iter, progress.bar = "none")
+  x <- do.call(rbind, sm)
+  return(list(theta = x[, sprintf("theta[%d]", seq_along(y)), drop = FALSE],
+              d = x[, sprintf("d[%d]", seq_along(y)), drop = FALSE]))
+}
+
+################################################################################
+# The conjugate EX/NEX of eBBB for one basket, in JAGS
+################################################################################
+conjugate_exnex_jags <- function(y, n, aE, bE, a0, b0, p_ex, n_iter = 40000, n_burn = 2000, seed = 1){
+  # y, n = the basket's own data; EX: p ~ Beta(aE, bE) (a0, b0 plus the other cohorts of the
+  # therapy at weight 1); NEX: p ~ Beta(a0, b0); P(EX) = p_ex. Returns draws of p and d.
+  model <- paste(
+    "model {",
+    "  d ~ dbern(w)",
+    "  pE ~ dbeta(aE, bE)",
+    "  pN ~ dbeta(a0, b0)",
+    "  p <- d * pE + (1 - d) * pN",
+    "  y ~ dbin(p, n)",
+    "}", sep = "\n")
+  jm <- rjags::jags.model(textConnection(model), list(y = y, n = n, aE = aE, bE = bE, a0 = a0, b0 = b0, w = p_ex),
+                          list(.RNG.name = "base::Mersenne-Twister", .RNG.seed = seed), n.chains = 1, quiet = TRUE)
+  update(jm, n_burn, progress.bar = "none")
+  sm <- rjags::coda.samples(jm, c("p", "d"), n_iter, progress.bar = "none")
+  x <- as.matrix(sm[[1]])
+  return(list(p = x[, "p"], d = x[, "d"]))
+}
+
+################################################################################
+# Log block factor of an empirical prior: posterior draws restricted to (p0, 1]
+################################################################################
+draws_log_factor <- function(p, yb, nb, p0, side = "efficacy", p1 = NULL){
+  # p = posterior draws of the response rate of one basket; yb, nb = the next block
+  # side = 'efficacy': draws above p0, likelihood ratio against p0 (framework.tex eq. mc);
+  #        'futility': draws below p1, likelihood ratio against p1
+  if(side == "efficacy"){
+    q <- p[p > p0]
+    ref <- p0
+  }else{
+    q <- p[p < p1]
+    ref <- p1
+  }
+  if(!length(q)){
+    return(NA_real_)
+  }
+  l <- yb * log(q / ref) + (nb - yb) * log((1 - q) / (1 - ref))
+  m <- max(l)
+  return(m + log(mean(exp(l - m))))
+}
+
+################################################################################
+# Monte Carlo standard errors of summ_draws (batch means)
+################################################################################
+summ_draws_se <- function(theta, d, grid, batches = 25){
+  # theta, d = draws (draws x baskets), in sampling order (chains one after another)
+  # Splits the draws into consecutive batches and returns, per basket, the standard error of
+  # P(p > p0), the restricted mean, P(EX) and the log block factors (0, 2 or 5 of 5): the
+  # standard deviation of the batch estimates / sqrt(batches). This allows for the
+  # autocorrelation of MCMC draws.
+  b <- cut(seq_len(nrow(theta)), batches, labels = FALSE)
+  est <- lapply(split(seq_len(nrow(theta)), b), function(i){
+    s <- summ_draws(theta[i, , drop = FALSE], d[i, , drop = FALSE], grid)
+    s$lf0 <- log(s$f0)
+    s$lf2 <- log(s$f2)
+    s$lf5 <- log(s$f5)
+    return(s)
+  })
+  se <- function(v){
+    m <- sapply(est, function(s){s[[v]]})
+    m <- matrix(m, ncol = batches)
+    return(apply(m, 1, sd) / sqrt(batches))
+  }
+  return(data.frame(p_above = se("p_above"), rmean = se("rmean"), pex = se("pex"),
+                    lf0 = se("lf0"), lf2 = se("lf2"), lf5 = se("lf5")))
+}

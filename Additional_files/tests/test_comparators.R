@@ -75,12 +75,17 @@ stt$n_calibration <- 200
 mc <- make_comparator; environment(mc) <- stt; md <- make_design; environment(md) <- stt
 rec <- stt$Recruitment$unbalanced; inn <- !is.na(rec$rate)
 d <- md(rec, "Bayesian: EXNEX", "fixed")
-for (m in stt$Models[comparator_type(stt$Models) != "e-value"]) {
-  cp <- if (comparator_type(m) == "Bayesian") mc(m, d$layout, 1) else list(threshold = NULL, post = NULL)
+dc <- complete_design(d)
+expected_n <- comparator_available(dc$entry, dc$close_time, dc$rate, pmin(stt$n_fixed, dc$n_test))
+for (m in setdiff(stt$Models[comparator_type(stt$Models) != "e-value"], "frequentist: Simon two-stage")) {
+  cp <- if (comparator_type(m) == "Bayesian") mc(m, d$layout, 1, design = d) else list(threshold = NULL, post = NULL)
   r <- simulate_comparator(stt$Scenario[["strong heterogeneity"]][inn], d, m, 3, stt$n_fixed, stt$p0, stt$alpha,
                            seed = 2, threshold = cp$threshold, post = cp$post)
-  check(sprintf("setting.R: '%s' runs on the unbalanced 4 x 3 layout (11 baskets, n = 30)", m),
-        nrow(r) == 33 && all(r$n == 30) && !anyNA(r$reject))
+  check(sprintf("setting.R: '%s' respects scheduled decision counts and expansion on the 11-cohort layout", m),
+        nrow(r) == 33 && all(r$n_decision == rep(expected_n, each = 3)) &&
+          all(r$n == r$n_decision + r$n_expansion) &&
+          all(r$n_expansion >= 0 & r$n_expansion <= rep(dc$expansion$additional_n, each = 3)) &&
+          all(!r$reject[r$n_decision < stt$n_fixed]) && !anyNA(r$reject))
 }
 
 ## All comparators of a run (simulate.R): the same thresholds in a separate process

@@ -4,6 +4,11 @@ Date: 2026-11-26. Reference: the R and Stan code of eBBB (`tijn-jacobs/eBBB`, fo
 That code was only read and run locally for the comparison below; it is not part of this repository, and the eBBB
 repository was not changed.
 
+**Current scope.** The decisions and numerical comparisons below record the 2026-11-26 alignment. The current
+study uses `look_every = 1`, configurable fixed-design futility (enabled by default), scheduled cohort/group
+events and optional expansion after efficacy rejection. Primary decisions remain fixed during expansion; see
+`platform-definition.md`. The historical comparisons do not validate or time that later policy.
+
 ## Decisions (researcher, 2026-11-26)
 
 * **Adopted from eBBB:**
@@ -26,11 +31,11 @@ repository was not changed.
 | `exnex_prior`, `p_ex = 0.5`, EX borrows from the same column | `engine_ebbb(..., "EX/NEX")` | same prior; `pex` = posterior EX weight |
 | `similarity_prior`, `epsilon = 2`, `tau = 0.3`, `jsd_beta` (200-point midpoint rule, base 2) | `engine_ebbb(..., "similarity")`, `jsd_beta()` | same prior |
 | oracle: point mass at `p_true` if `p_true > p0`, else `p1` | `engine_ebbb(..., "oracle")` | same prior; exact points on the grid (`add_points`) |
-| `exnex.stan`: `mu ~ N(logit p0, 2^2)`, `sigma_a, sigma_b ~ HN(1)`, `sigma_eps ~ HN(0.5)`, NEX `N(logit p0, 2^2)`, `p_ex = 0.5` | `twoway_prior()` via `make_engine("two-way EX/NEX")` | same model and hyperparameters; grid sampler instead of Stan; `mu` truncated to `[-10, 6]` (mass outside < 1e-4) |
+| `exnex.stan`: `mu ~ N(logit p0, 2^2)`, `sigma_a, sigma_b ~ HN(1)`, `sigma_eps ~ HN(0.5)`, NEX `N(logit p0, 2^2)`, `p_ex = 0.5` | `twoway_prior()` via `make_engine("two-way EX/NEX")` | same hierarchical form and hyperparameters, with a grid approximation instead of Stan; `mu` truncated to `[-10, 6]` (mass outside < 1e-4) |
 | `a0 = b0 = 1` | `a0`, `b0` in `setting.R` | same |
 | J = 4, L = 3 | `J`, `L` in `setting.R` | same |
 | scenarios: global null, biomarker 1 active, interaction (biomarker 1 except tumour type 4), all active | first four entries of `Scenario` | same patterns, at `p0 = 0.10` / `p1 = 0.30` |
-| stop at efficacy or `n_max` | `make_design(..., "fixed")`: `futility = "none"` | same rule |
+| stop at efficacy or `n_max` | `make_design(..., "fixed")` with `futility_rule = "none"` | matching primary rule when scheduled closures do not intervene; current default enables futility |
 | prior restricted to `(p0, 1]`, frozen per block, one e-value per basket, `alpha = 0.05` | Part 1 and `simulate_trials()` | same method |
 
 The oracle needs a bet for the futility e-value of the open-ended design. It bets on the true rate if that rate is
@@ -63,16 +68,19 @@ responses. Results are in `results/ebbb_compare.csv`.
 
 See the addendum in `two-way-validation.md` (`validation/twoway_ebbb_hyper.R`: production sampler vs JAGS and a long
 run, 4 x 3 layout, six data states).
+These are numerical checks with their stated prior targets and grid approximations. The later historical replay
+in `method-computation-2026-12-07.md`, section E, distinguishes terminal efficacy labels from first actions and
+their times; it does not establish equivalence of complete decision policies.
 
 ## Differences that remain by design
 
 | | eBBB | E-BBB-3 |
 |---|---|---|
-| Recruitment | one stream of `N_total = 800` outcomes, basket shares by row and column | calendar time: rate and opening time per basket (`Recruitment` in `setting.R`) |
-| Analyses | per basket, every 5 own outcomes and at `n_max` | global analyses every `look_every = 5` time units; block sizes differ per basket |
-| Refits of the platform model | Stan every 5 platform outcomes | at every global analysis (all models) |
+| Recruitment | one stream of `N_total = 800` outcomes, basket shares by row and column | calendar time: cohort rates and entry times, scheduled group/cohort windows, and optional post-rejection expansion (`Recruitment`, `Platform` in `setting.R`) |
+| Analyses | per basket, every 5 own outcomes and at `n_max` | global analyses every `look_every = 1` time unit by default; block sizes differ per cohort |
+| Refits of the platform model | Stan every 5 platform outcomes | initially, then at global looks needing future primary-test priors or newly decided cohorts' summaries; no fit during expansion-only looks after all primary decisions |
 | Hypotheses | `p0 = 0.30`, `p1 = 0.50` | `p0 = 0.10`, `p1 = 0.30` |
-| Maximum per basket | `n_max = 100` | `n_max = 30` (fixed design); none in the open-ended design |
+| Maximum per basket | `n_max = 100` | primary cap `n_max = 30` (fixed); computational primary cap `n_cap = 150` (open); optional additional expansion quota |
 | Prior representation | closed-form Beta, point mass or posterior draws | normalized weights on the theta grid (agreement above) |
 | Scenarios | 4 | 11 (eBBB's 4 and 7 of ours) |
 
@@ -88,6 +96,6 @@ run, 4 x 3 layout, six data states).
   * the oracle's factors and summaries;
   * the exact type I error of every eBBB prior (6^6 paths);
   * every model of `setting.R` on the unbalanced 4 x 3 layout;
-  * the fixed design stopping only at efficacy or `n_max`.
+  * direct fixed-design fixtures with futility disabled, stopping only at efficacy or `n_max`.
 * **Two-way engine, old defaults.** It gives bit-identical posteriors to `main` before this change (checked locally
   with the same seed).

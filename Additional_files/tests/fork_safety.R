@@ -62,6 +62,7 @@ for(f in c('setting.R', 'additional_functions.R', 'simulate.R')) file.copy(file.
 cat(paste0('\n# Small fork-safety settings: 2 baskets; R and n_calibration large enough for\n',
            '# multi-threaded matrix products in the calibration and in the workers.\n',
            "J <- 1; L <- 2; n_max <- 6; n_fixed <- 6; n_cap <- 10; look_every <- 2\n",
+           "Platform <- list(events = data.frame(time = numeric(), action = character(), col = integer(), row = integer()), expansion = list(enabled = FALSE))\n",
            "Recruitment <- list(balanced = list(rate = c(1, 0.5), entry = c(0, 0)))\n",
            "Scenario <- list('global null' = c(p0, p0), 'mixed' = c(p1, p0))\n",
            "Models <- c('no borrowing', 'Bayesian: EXNEX')\n",
