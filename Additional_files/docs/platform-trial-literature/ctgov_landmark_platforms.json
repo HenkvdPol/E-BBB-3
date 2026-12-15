@@ -1,0 +1,74 @@
+{
+ "DRUP": {
+  "nct": "NCT02925234",
+  "title": "The Drug Rediscovery Protocol (DRUP Trial)",
+  "allocation": "NON_RANDOMIZED",
+  "model": "PARALLEL",
+  "uses_platform": false,
+  "sentence": ""
+ },
+ "RECOVERY": {
+  "nct": "NCT04381936",
+  "title": "Randomised Evaluation of COVID-19 Therapy",
+  "allocation": "RANDOMIZED",
+  "model": "FACTORIAL",
+  "uses_platform": false,
+  "sentence": ""
+ },
+ "REMAP-CAP": {
+  "nct": "NCT02735707",
+  "title": "Randomized, Embedded, Multifactorial Adaptive Platform Trial for Community- Acquired Pneumonia",
+  "allocation": "RANDOMIZED",
+  "model": "FACTORIAL",
+  "uses_platform": true,
+  "sentence": "Randomized, Embedded, Multifactorial Adaptive Platform Trial for Community- Acquired Pneumonia Randomized, Embedded, Multifactorial Adaptive Platform Trial for Community- Acquired Pneumonia REMAP-CAP is a randomised, embedded, multifactorial, adaptive platform trial for community-acquired pneumonia."
+ },
+ "I-SPY 2": {
+  "nct": "NCT01042379",
+  "title": "I-SPY TRIAL: Neoadjuvant and Personalized Adaptive Novel Agents to Treat Breast Cancer",
+  "allocation": "RANDOMIZED",
+  "model": "PARALLEL",
+  "uses_platform": false,
+  "sentence": ""
+ },
+ "STAMPEDE": {
+  "nct": "NCT00268476",
+  "title": "Systemic Therapy in Advancing or Metastatic Prostate Cancer: Evaluation of Drug Efficacy",
+  "allocation": "RANDOMIZED",
+  "model": "PARALLEL",
+  "uses_platform": true,
+  "sentence": "Summary of the research arms in STAMPEDE trial platform Summary of research treatment groups currently open to recruitment (June 2017)  1."
+ },
+ "HEALEY ALS": {
+  "nct": "NCT04297683",
+  "title": "HEALEY ALS Platform Trial - Master Protocol",
+  "allocation": "RANDOMIZED",
+  "model": "PARALLEL",
+  "uses_platform": true,
+  "sentence": "HEALEY ALS Platform Trial - Master Protocol HEALEY ALS Platform Trial The HEALEY ALS Platform Trial is a perpetual multi-center, multi-regimen clinical trial evaluating the safety and efficacy of investigational products for the treatment of ALS."
+ },
+ "NCI-MATCH": {
+  "nct": "NCT02465060",
+  "title": "Targeted Therapy Directed by Genetic Testing in Treating Patients With Advanced Refractory Solid Tumors, Lymphomas, or Multiple Myeloma (The MATCH Screening Trial)",
+  "allocation": "NON_RANDOMIZED",
+  "model": "PARALLEL",
+  "uses_platform": true,
+  "sentence": ""
+ },
+ "Lung-MAP": {
+  "nct": "NCT03851445",
+  "title": "Lung-MAP: A Master Screening Protocol for Previously-Treated Non-Small Cell Lung Cancer",
+  "allocation": "NA",
+  "model": "SEQUENTIAL",
+  "uses_platform": false,
+  "sentence": "will establish a method for genomic screening of similar large cancer populations followed by assigning and accruing simultaneously to a multi-sub-study hybrid Master Protocol (Lung-MAP)."
+ },
+ "GBM AGILE": {
+  "nct": "NCT03970447",
+  "title": "A Trial to Evaluate Multiple Regimens in Newly Diagnosed and Recurrent Glioblastoma",
+  "allocation": "RANDOMIZED",
+  "model": "SEQUENTIAL",
+  "uses_platform": true,
+  "sentence": "GBM Glioblastoma (GBM) adaptive, global, innovative learning environment (GBM AGILE) is an international, seamless Phase II/III response adaptive randomization platform trial designed to evaluate multiple therapies in newly diagnosed (ND) and recurrent GBM."
+ }
+}

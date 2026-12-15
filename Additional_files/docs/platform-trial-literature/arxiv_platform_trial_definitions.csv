@@ -1,0 +1,30 @@
+id,year,first_author,sentence
+2612.01872v1,2026,Aritra Mukherjee,"Multi-arm multi-stage (MAMS) platform trials evaluate multiple interventions in one infrastructure, allowing ineffective treatments to stop and promising treatments to progress."
+2611.06530v1,2026,Jiangyue Yao,"In platform trials, multiple intervention arms can enter or leave the study at any time, which brings the challenge of how to control the type I error rate."
+2609.39742v1,2026,Marta Bofill Roig,"In platform trials, model-based approaches typically estimate treatment effects conditional on calendar time."
+2605.20615v3,2026,Cong Jiang,"Motivated by the question of assessing the role of viral RNA in the action mechanism of monoclonal antibody therapies for COVID-19 in the Accelerating COVID-19 Therapeutics and Vaccine (ACTIV)-2 platform trial, we develop a semi-parametric framework for estimation of the natural direct and indirect effects when the mediator of interest is partially subject to this form of left-censoring."
+2605.14222v1,2026,Yuhan Qian,A platform trial is an innovative clinical trial design that enables simultaneous and continuous evaluation of multiple treatments within a single master protocol.
+2604.25252v1,2026,Xinru Wang,Platform trials are an adaptive trial design that allow new treatments to be added to the ongoing study according to a prespecified master protocol.
+2603.10989v2,2026,Antonio D'Alessandro,"Platform trials allow treatment arms to enter and exit over time while maintaining a shared control arm, yielding concurrent and non-concurrent controls (NCC)."
+2601.14701v1,2026,Yuan Ji,"We illustrate expectations through examples discussed in the guidance (e.g., platform trials, external/nonconcurrent controls, pediatric extrapolation) and conclude with an actionable checklist for planning documents and submission packages."
+2507.12647v1,2025,Luke Hagar,"Platform trials evaluate multiple experimental treatments against a common control group (and/or against each other), which often reduces the trial duration and sample size."
+2507.09358v1,2025,Tianyu Zhan,"Given that certain study drugs can enter or exit a platform trial, the randomization ratio is possible to change over time, and this potential modification is not necessarily dependent on accumulating outcomes data."
+2505.06939v2,2025,Tianyu Zhan,"The adjustment of time-varying placebo effects receives some attention in adaptive clinical trials and platform trials, but is usually ignored in traditional non-adaptive designs."
+2404.19118v3,2024,Michele Santacatterina,Platform trials are multi-arm designs that simultaneously evaluate multiple treatments for a single disease within the same overall trial structure.
+2311.17467v1,2023,Peter Greenstreet,Platform trials are a more efficient way of testing multiple treatments compared to running separate trials.
+2310.02080v1,2023,Michaela Maria Freitag,"Platform trials are a possible remedy - they facilitate the evaluation of more investigational treatments in a shorter period of time by sharing controls, as well as reducing clinical trial activation and recruitment times."
+2308.12798v1,2023,Peter Greenstreet,"There is a growing interest in the implementation of platform trials, which provide the flexibility to incorporate new treatment arms during the trial and the ability to halt treatments early based on lack of benefit or observed superiority."
+2307.05050v2,2023,Jie Chen,"Depending on the study objective and design, a master protocol trial can be a basket trial, an umbrella trial, a platform trial, or any other form of trials in which multiple investigational products and/or subpopulations are studied under a single protocol."
+2304.03035v1,2023,Marta Bofill Roig,"Platform trials are randomized clinical trials that allow simultaneous comparison of multiple interventions, usually against a common control."
+2302.12728v5,2023,Xinping Cui,"We also address concerns about ERpF stability in Platform trials, where shared controls introduce dependencies."
+2302.12634v2,2023,Pavla Krotka,"Platform trials evaluate the efficacy of multiple treatments, allowing for late entry of the experimental arms and enabling efficiency gains by sharing controls."
+2302.04713v1,2023,Quynh Nguyen,Platform trials offer a framework to study multiple interventions in a single trial with the opportunity of opening and closing arms.
+2301.11711v3,2023,Lasse Fischer,"However, smaller studies, such as platform trials, require high flexibility and easy interpretability to take study objectives into account and facilitate the communication."
+2210.06228v2,2022,Elias Laurin Meyer,Platform trials provide great benefits for sponsors and trial participants in terms of accelerating drug development programs.
+2202.03838v1,2022,David S. Robertson,"Platform trials evaluate multiple experimental treatments under a single master protocol, where new treatment arms are added to the trial over time."
+2202.02182v1,2022,Elias Laurin Meyer,"Platform trials have gained a lot of attention recently as a possible remedy for time-consuming classical two-arm randomized controlled trials, especially in early phase drug development."
+2112.10967v2,2021,Tzu-Jung Huang,"Though platform trials have been touted for their flexibility and streamlined use of trial resources, their statistical efficiency is not well understood."
+2112.10619v1,2021,Sonja Zehetmayer,"In platform trials, however, treatment arms enter and leave the trial at any time during its conduct."
+2112.06574v3,2021,Marta Bofill Roig,Platform trials are more efficient than independent parallel-group trials because of using shared control groups.
+2103.09547v2,2021,Elias Laurin Meyer,"Platform trials have become increasingly popular for drug development programs, attracting interest from statisticians, clinicians and regulatory agencies."
+2007.04951v2,2020,Thomas Burnett,Multi-Arm Multi-Stage (MAMS) platform trials are an efficient tool for the comparison of several treatments.
