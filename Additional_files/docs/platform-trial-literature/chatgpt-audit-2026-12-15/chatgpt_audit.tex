@@ -1,0 +1,78 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{setspace}
+\usepackage[authoryear,round]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[dvipsnames]{xcolor}
+% Supplementary tables only
+\usepackage{booktabs,longtable,array,pdflscape,xurl}
+
+\setstretch{1.5}
+
+\title{Independent audit of the ChatGPT revision of the platform-trial review}
+\date{15 December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+We audited ChatGPT's revised review, evidence table, two-page brief and validation report (15 December 2026) against the validation prompt and primary sources available by that date. We resolved all 269 identifiers in the 185-row definition table and compared wording and codes with the source for 75 rows. A working link or an earlier AI verdict never counted as verification. Findings F1--F43 (location, verdict, source, access, correction) are in Table~\ref{tab:S1}; row-level results are in Table~\ref{tab:S2}.
+
+\section{Definition table}
+The table is identical in the review and the validation report, and no reference is fabricated (F13, F38). Of 75 rows checked, 54 are accurate and 21 partly supported; 110 remain unchecked (F2). Lacking an entry-type field, it mixes 108 definitions, 63 descriptions of a trial or model (10 mixed), 7 eligibility rules, 4 analogies and 3 sources without a definition (F1). Errors include a broken DOI (row 116), a wrong first author of an unflagged preprint (row 150), ``full text'' taken from unofficial copies (rows 7, 80), 11 arXiv rows coded from abstracts, and incomplete codes (rows 61, 83, 96, 103; F3--F17).
+
+\section{Numbers, regulators, statistics and E-BBB-3}
+Every number we recomputed matched its source (F19--F25). ChatGPT rightly overturned two of our statements: the 2022 Dutch nivolumab assessment already used DRUP stage-3 data (137 treated, 50 confirmed responses), and ACTA does define an adaptive platform (F22, F30). Two claims are overstated: Verkerk's 130 stage-3 patients are ``included'' or ``treated'', not ``evaluable'' (F23), and Mahar et al.\ require ``at least one'' intervention, not ``only one at a time'' (F31). FDA, EMA and EU readings are accurate (F27--F30), except that EMA requires family-wise control for hypotheses ``related to the same overall question'', which is broader than ``one regulatory decision''. The statistics are correct (F32). Its E-BBB-3 verdict ``not supported'' should read ``not assessable'', because no protocol was supplied, but the caution is right (F33). Our framework tests each basket at one-sided $\alpha=0.05$ without multiplicity correction. With 5 or 10 independent null baskets, the chance of at least one false rejection is 22.6\% or 40.1\%.
+
+\section{The proposed definition}
+ChatGPT's definition, \emph{multiple interventions within a shared framework, usually under a master protocol; entry and exit only in an ``adaptive'' platform; comparisons together or in sequence}, is broader than nearly all its sources (F34--F36). FDA, the FDA--NIH glossary, the EU Q\&A, EU-PEARL, Woodcock and LaVange, the Adaptive Platform Trials Coalition, and the Park, Griessbach and Pitre reviews build entry and exit into the core. Meyer et al.\ call platforms ``adaptive by nature''. Only the EMA draft and Ferreyro et al.\ support the split. ``Usually'' weakens the master protocol, and ``in sequence'' admits a series of separate trials. The definition also omits the subtype that E-BBB-3 belongs to, nonrandomised biomarker-stratified cohorts with staged rules (DRUP, FOCU.SE, POP). Literature on basket borrowing and e-value multiplicity is also missing (F37).
+
+\section{Consistency, reliability and corrections}
+The brief condenses the review faithfully. The remaining inconsistencies are minor (F39--F42), and F43 lists what we could not verify. \textbf{Reliability:} the revision is factually reliable, with no fabricated sources, identifier errors in 2 of 185 rows, and every recomputed number correct. Its synthesis is weaker: statement types are mixed, some codes and access claims are overstated, and the definition is too broad. \textbf{Five corrections, ranked:}
+\begin{enumerate}[nosep,leftmargin=*]
+  \item Restore one master protocol and rule-based entry and exit to the core definition. Treat EMA's fixed arms as an exception and name the DRUP-like subtype.
+  \item Restate the E-BBB-3 verdict as ``not assessable'' and declare claim families with family-wise or e-BH control.
+  \item Add an entry-type column to the definition table, keeping the codes.
+  \item Correct rows 7, 80, 116 and 150, the arXiv access claims and the codes of rows 61, 83, 96 and 103.
+  \item Report 137 treated and 50 responses (2022) and 130 stage-3 patients (later); drop our Appendix~C sentence.
+\end{enumerate}
+
+\clearpage
+\appendix
+\renewcommand{\thetable}{S\arabic{table}}
+\setstretch{1.0}
+\begin{landscape}
+\section*{Supplementary material}
+\footnotesize
+\input{S1}
+\input{S2}
+\end{landscape}
+
+\normalsize
+\section*{Primary sources read for this audit}
+\footnotesize
+\begin{itemize}[nosep,leftmargin=*]
+\item FDA. Master protocols for drug and biological product development, Revision I, draft, June 2026. \url{https://www.fda.gov/media/174976/download}
+\item EMA/CHMP. Reflection paper on methodological aspects in confirmatory platform trials, EMA/217509/2026, draft. \url{https://www.ema.europa.eu/en/documents/scientific-guideline/reflection-paper-methodological-aspects-confirmatory-platform-trials_en.pdf}
+\item EC, EMA, HMA. Complex clinical trials -- questions and answers, version 23 May 2022. \url{https://health.ec.europa.eu/document/download/644db849-052e-42f6-8619-8bba9c7b974e_en?filename=medicinal_qa_complex_clinical-trials_en.pdf}
+\item FDA--NIH. MoRE consensus definitions, June 2025. \url{https://osp.od.nih.gov/wp-content/uploads/2025/06/MoRE-Glossary-Terms.pdf}
+\item Parke T et al. EU-PEARL D2.1, terminology and scenarios for platform trials and master protocols, 2020. \url{https://eu-pearl.eu/wp-content/uploads/2020/06/EU-PEARL_D2.1_Report-on-Terminology-and-Scenarios-for-Platform-Trials-and-Masterprotocols.pdf}
+\item ICH. E20 EWG work plan, 10 July 2026. \url{https://database.ich.org/sites/default/files/ICH53_E20_EWG_Workplan_2026_0812.pdf}
+\item ACTA. Adaptive platform trials operational reference document, July 2025. \url{https://clinicaltrialsalliance.org.au/wp-content/uploads/2025/11/ACTA_APT_Op-Ref-Doc_2025.pdf}
+\item Zorginstituut Nederland. Standpunt nivolumab bij dMMR- of MSI-tumoren, 23 June 2022. \url{https://www.zorginstituutnederland.nl/publicaties/standpunten/2022/06/23/standpunt-nivolumab-opdivo-bij-dmmr--of-msi-tumoren}
+\item Verkerk et al. Prospective evaluation of genomics-guided off-label treatment. Nature 2026. \href{https://doi.org/10.1038/s41586-026-10405-x}{doi:10.1038/s41586-026-10405-x}
+\item Haj Mohammad et al. Acta Oncol 2024. \href{https://doi.org/10.2340/1651-226X.2024.34885}{doi:10.2340/1651-226X.2024.34885}; Abel 2026 (FOCU.SE), \href{https://doi.org/10.2340/ao.v65.45355}{doi:10.2340/ao.v65.45355}; Mainoli 2024 (POP), \href{https://doi.org/10.2340/1651-226X.2023.33322}{doi:10.2340/1651-226X.2023.33322}; Task\'en 2024, \href{https://doi.org/10.2340/1651-226X.2024.34791}{doi:10.2340/1651-226X.2024.34791}
+\item Griessbach A et al. JAMA Netw Open 2024. \href{https://doi.org/10.1001/jamanetworkopen.2024.3109}{doi:10.1001/jamanetworkopen.2024.3109}; Massonnaud CR et al. J Clin Epidemiol 2025, \href{https://doi.org/10.1016/j.jclinepi.2025.111827}{doi:10.1016/j.jclinepi.2025.111827}; Park JJH et al. Trials 2019, \href{https://doi.org/10.1186/s13063-019-3664-1}{doi:10.1186/s13063-019-3664-1}; Pitre et al. J Clin Epidemiol 2023, \href{https://doi.org/10.1016/j.jclinepi.2023.02.010}{doi:10.1016/j.jclinepi.2023.02.010}
+\item McLennan et al. JAMA Netw Open 2026, \href{https://doi.org/10.1001/jamanetworkopen.2026.3758}{doi:10.1001/jamanetworkopen.2026.3758}; Ouma et al. BMJ Glob Health 2025, \href{https://doi.org/10.1136/bmjgh-2024-018561}{doi:10.1136/bmjgh-2024-018561}; Mahar et al. Med J Aust 2025, \href{https://doi.org/10.5694/mja2.52711}{doi:10.5694/mja2.52711}; Meyer EL et al. BMC Med Res Methodol 2025, \href{https://doi.org/10.1186/s12874-024-02453-6}{doi:10.1186/s12874-024-02453-6}; Ferreyro et al. 2026, PMC13754190
+\item Missing literature (F37), DOIs verified, not read in full: \href{https://doi.org/10.1002/sim.1399}{Thall 2003}; \href{https://doi.org/10.1002/sim.7227}{Cunanan 2017}; \href{https://doi.org/10.1093/biostatistics/kxx031}{Kaizer 2018}; \href{https://doi.org/10.1002/sim.7893}{Hobbs \& Landin 2018}; \href{https://doi.org/10.1093/biostatistics/kxz014}{Psioda 2021}; \href{https://doi.org/10.1093/biostatistics/kxaa019}{Zheng \& Wason 2022}; \href{https://doi.org/10.1111/rssa.12647}{Shafer 2021}; \href{https://doi.org/10.1214/20-AOS2020}{Vovk \& Wang 2021}; \href{https://doi.org/10.1214/20-AOS1991}{Howard 2021}; \href{https://doi.org/10.1111/rssb.12489}{Wang \& Ramdas 2022}; \href{https://doi.org/10.1214/23-STS894}{Ramdas 2023}; \href{https://doi.org/10.1093/jrsssb/qkae011}{Gr\"unwald 2024}; \href{https://doi.org/10.1016/j.jspi.2023.106116}{Turner 2024}; \href{https://doi.org/10.1200/JCO.2014.59.8433}{Redig \& J\"anne 2015}; \href{https://doi.org/10.1093/annonc/mdw413}{Renfro \& Sargent 2017}; \href{https://doi.org/10.1016/j.conctc.2019.100406}{Siden 2019}; \href{https://doi.org/10.1002/cpt.1804}{Collignon 2020}; \href{https://doi.org/10.1016/j.clinthera.2020.05.010}{Meyer 2020}; \href{https://doi.org/10.1093/jnci/djz245}{Flaherty 2020}; \href{https://doi.org/10.1200/PO.18.00122}{Mangat 2018}; \href{https://doi.org/10.1056/NEJMoa1502309}{Hyman 2015}; \href{https://doi.org/10.1016/S1470-2045(15)00188-6}{Le Tourneau 2015}
+\end{itemize}
+
+\end{document}

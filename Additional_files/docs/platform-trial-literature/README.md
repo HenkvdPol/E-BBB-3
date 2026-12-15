@@ -13,6 +13,7 @@ Background research for the platform definition used in E-BBB-3 (see `Additional
 | `arxiv_platform_trial_papers.csv`, `arxiv_platform_trial_definitions.csv` | 43 arXiv papers on platform trials and their defining sentences |
 | `chatgpt_validation_prompt.md` | Two-part validation prompt for ChatGPT (audit of the 15 December version at commit `04071f3`, then omissions and a corrected brief); replaces the earlier check prompt |
 | `style.css` | Stylesheet used to render the PDF |
+| `chatgpt-audit-2026-12-15/` | Independent audit of ChatGPT's 15 December revision: a two-page LaTeX audit with supplementary tables (findings F1–F43; row-level checks of all 185 definition-table entries), the verification log and ChatGPT's four documents as received |
 
 Rebuild the PDF with:
 
