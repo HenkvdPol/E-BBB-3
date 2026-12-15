@@ -29,7 +29,7 @@ S1 = [
   'Partly supported', 'Li 2024, PMC11169036 (FT)', 'Mark B as authors\' framing.'),
  ('F7', 'Row 9 (R l.~103)', 'Meyer et al.\\ state that platform trials are ``adaptive by nature\'\'; the row does not record this, and it contradicts the proposed split into adaptive and non-adaptive platforms.',
   'Partly supported', 'Meyer 2025, PMC11740366 (FT)', 'Record the statement; use it in the definition (F34).'),
- ('F8', 'Rows 163--171, 173--174 (R l.~266--277)', 'Marked ``abstract, could not access full text\'\' although arXiv full texts are open; codes rest on abstracts. Published versions exist for rows 166, 170, 173.',
+ ('F8', 'Rows 163--168, 170--171, 173--174 (R l.~266--277)', 'Marked ``abstract, could not access full text\'\' although arXiv full texts are open; codes rest on abstracts. Published versions exist for rows 166, 170, 173.',
   'Access claim implausible', 'arXiv API (Abs)', 'Read full texts; cite journal versions (Stat Biopharm Res 2025; SoftwareX 2023; Pharm Stat).'),
  ('F9', 'Row 128 (R l.~229)', 'Marked abstract only; an author manuscript is open in PMC7614610.',
   'Access understated', 'Robertson 2023, PMC7614610 (FT)', 'Update access.'),
